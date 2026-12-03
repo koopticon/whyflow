@@ -12,6 +12,10 @@ license = "MIT"
 authors = [{ name = "Jawad Konialee" }]
 dependencies = ["numpy", "pandas"]
 
+[project.urls]
+Repository = "https://github.com/koopticon/whyflow"
+Issues = "https://github.com/koopticon/whyflow/issues"
+
 [project.optional-dependencies]
 bayes = ["pymc"]
 dev = ["pytest", "ruff", "statsmodels"]
