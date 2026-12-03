@@ -43,6 +43,7 @@ PAGE = """<!DOCTYPE html>
   th, td { text-align: left; padding: 0.25rem 1rem 0.25rem 0; }
   th { color: #6b7280; font-weight: 500; }
   .muted { color: #9ca3af; }
+  .warn { background: #fef3c7; color: #92400e; border-radius: 8px; padding: 0.6rem 0.8rem; }
   .pass { background: #dcfce7; color: #166534; border-radius: 999px; padding: 0.1rem 0.6rem; margin-left: 0.4rem; }
   .fail { background: #fee2e2; color: #991b1b; border-radius: 999px; padding: 0.1rem 0.6rem; margin-left: 0.4rem; }
 </style>
@@ -70,6 +71,8 @@ def _value(value) -> str:
         return "yes" if value else "no"
     if isinstance(value, str):
         return html.escape(value)
+    if isinstance(value, (int, np.integer)):
+        return str(value)
     try:
         return f"{float(value):.3f}"
     except (TypeError, ValueError):
@@ -97,7 +100,7 @@ def _workflow_mermaid(workflow) -> str:
     """The workflow as Mermaid text: one box per step, clickable, colored by kind."""
     lines = ["graph TD"]
     for name, step in workflow.steps.items():
-        mark = {True: " ✅", False: " ❌", None: ""}[_passed(step)]
+        mark = {True: " ✅", False: " ❌", None: ""}[_passed(step)] + (" ⚠️" if step.warnings else "")
         lines.append(f'    {name}["{KIND_LABELS[step.kind]}{mark}<br/>{name}"]:::{step.kind}')
         lines.append(f'    click {name} href "#{name}"')
         for need in step.needs:
@@ -130,11 +133,13 @@ def _card(step) -> str:
     badge = {True: "<span class='pass'>passed</span>", False: "<span class='fail'>failed</span>", None: ""}[
         _passed(step)
     ]
+    notes = "".join(f"<p class='warn'>⚠️ {html.escape(warning)}</p>" for warning in step.warnings)
     return f"""
 <section class="card" id="{step.name}" style="border-left-color:{KIND_COLORS[step.kind]}">
   <div class="kind">{KIND_LABELS[step.kind]}{badge}</div>
   <h2>{html.escape(step.name)}</h2>
   <p class="why"><strong>Why:</strong> {html.escape(step.why)}</p>
+  {notes}
   <details open><summary>Code</summary><pre><code class="language-python">{html.escape(step.code)}</code></pre></details>
   <h3>Result</h3>
   {_result(step)}
