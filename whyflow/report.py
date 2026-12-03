@@ -1,12 +1,13 @@
 """Turn a workflow into one HTML page: the diagram, and each step's reason, code and result."""
 
 import html
+import json
 
 import numpy as np
 import pandas as pd
 
 from whyflow.adjustment import ROLE_TEXT
-from whyflow.charts import estimate_histogram, interval_strip
+from whyflow.charts import estimate_histogram, interval_strip, sensitivity_chart
 from whyflow.dag import DAG
 
 KIND_LABELS = {
@@ -14,6 +15,7 @@ KIND_LABELS = {
     "estimand": "Estimand",
     "estimator": "Estimator",
     "test": "Test on simulated data",
+    "sensitivity": "Sensitivity analysis",
     "data": "Data",
     "analysis": "Real-data analysis",
 }
@@ -22,6 +24,7 @@ KIND_COLORS = {
     "estimand": "#0ea5e9",
     "estimator": "#f59e0b",
     "test": "#22c55e",
+    "sensitivity": "#0d9488",
     "data": "#64748b",
     "analysis": "#ef4444",
 }
@@ -57,6 +60,10 @@ PAGE = """<!DOCTYPE html>
   .legend span::before { content: ""; display: inline-block; width: 0.9rem; height: 0.9rem; border-radius: 3px;
     margin-right: 0.35rem; vertical-align: -0.15rem; background: var(--swatch); border: 2px solid var(--edge); }
   .adjusts { color: #4b5563; }
+  .slider { width: 100%; accent-color: #0d9488; }
+  .readout { border-radius: 8px; padding: 0.5rem 0.8rem; margin: 0.4rem 0; }
+  .readout.ok { background: #f0fdf4; }
+  .readout.bad { background: #fef2f2; }
   .warn { background: #fef3c7; color: #92400e; border-radius: 8px; padding: 0.6rem 0.8rem; }
   .pass { background: #dcfce7; color: #166534; border-radius: 999px; padding: 0.1rem 0.6rem; margin-left: 0.4rem; }
   .fail { background: #fee2e2; color: #991b1b; border-radius: 999px; padding: 0.1rem 0.6rem; margin-left: 0.4rem; }
@@ -203,6 +210,8 @@ def _result(step) -> str:
         return "<p class='muted'>A function, used by later steps.</p>"
     if isinstance(result, dict) and "roles" in result and "dag" in result:
         return _adjustment(result)
+    if isinstance(result, dict) and "sweep" in result:
+        return _sensitivity(step.name, result)
     if isinstance(result, dict) and "estimates" in result:
         return _repeated_recovery(result)
     if isinstance(result, dict):
@@ -275,6 +284,55 @@ def _adjustment(result: dict) -> str:
         f"{verdict}<pre class='mermaid'>{html.escape(_adjustment_mermaid(result))}</pre>"
         f"<div class='legend'>{legend}</div>"
         f"<h4>What each variable is, for this question</h4><table>{role_rows}</table>"
+    )
+
+
+def _sensitivity(name: str, result: dict) -> str:
+    """The hidden-confounder sweep: verdict, chart, and a slider to look at each strength."""
+    cause, outcome = html.escape(result["cause"]), html.escape(result["outcome"])
+    tipping = result["tipping_point"]
+    if tipping is None:
+        verdict = (
+            f"<p class='verdict'>Even a hidden confounder of strength {result['sweep'][-1]['strength']:g} "
+            f"(the strongest tried) doesn't stop the estimator's ranges from catching the truth.</p>"
+        )
+    else:
+        row = next(r for r in result["sweep"] if r["strength"] == tipping)
+        verdict = (
+            f"<p class='verdict bad'>A hidden confounder with arrows of <strong>{tipping:g}</strong> into both "
+            f"{cause} and {outcome} would be enough to break this: the estimate drifts to "
+            f"<strong>{row['mean_estimate']:.3g}</strong> (truth {result['true_value']:.3g}) and the ranges catch the truth "
+            f"only {row['coverage']:.0%} of the time. Ask yourself: could something that strong be missing from the diagram?</p>"
+        )
+    chart_id = f"sens-{name}"
+    chart = sensitivity_chart(result["sweep"], result["true_value"], tipping, chart_id)
+    rows = json.dumps([
+        {**r, "ok": r["coverage"] >= result["lowest_acceptable_coverage"]} for r in result["sweep"]
+    ])
+    script = f"""<script>(() => {{
+  const rows = {rows}, truth = {result['true_value']!r};
+  const slider = document.getElementById("{chart_id}-slider"), out = document.getElementById("{chart_id}-out");
+  const dots = document.querySelectorAll("#{chart_id} .pt");
+  const fmt = (v) => String(Number(Number(v).toPrecision(3)));
+  function show(i) {{
+    const r = rows[i];
+    out.className = "readout " + (r.ok ? "ok" : "bad");
+    out.innerHTML = `Hidden confounder of strength <strong>${{fmt(r.strength)}}</strong>: average estimate <strong>${{fmt(r.mean_estimate)}}</strong>`
+      + ` (typical range ${{fmt(r.mean_low)}} to ${{fmt(r.mean_high)}}). The ranges caught the true value ${{fmt(truth)}}`
+      + ` in <strong>${{Math.round(r.coverage * 100)}}%</strong> of simulations.`;
+    dots.forEach((d, j) => d.setAttribute("r", j === i ? 7 : 3.5));
+  }}
+  slider.addEventListener("input", (e) => show(Number(e.target.value)));
+  show(0);
+}})();</script>"""
+    return (
+        f"{verdict}<div class='chart'><h4>The estimate as a hidden confounder gets stronger (band: its typical range)</h4>"
+        f"{chart}</div>"
+        f"<input type='range' class='slider' id='{chart_id}-slider' min='0' max='{len(result['sweep']) - 1}' step='1' value='0' "
+        f"aria-label='Strength of the hidden confounder'>"
+        f"<p id='{chart_id}-out' class='readout'></p>{script}"
+        f"<p class='muted'>Strength is the size of the hidden variable's arrows into {cause} and {outcome}, in the same "
+        f"units as the diagram's other arrows. {result['repeats']} simulations of {result['simulated_rows']} rows per strength.</p>"
     )
 
 

@@ -106,3 +106,43 @@ def interval_strip(
     parts.append(_axis(scale, low, high, plot_height, width))
     parts.append("</svg>")
     return "".join(parts)
+
+
+def sensitivity_chart(sweep: list[dict], truth: float, tipping: float | None, chart_id: str,
+                      width: int = 640, height: int = 240) -> str:
+    """Estimate against hidden-confounder strength: the average range as a band, the truth as a line."""
+    xs = [row["strength"] for row in sweep]
+    values = [row["mean_low"] for row in sweep] + [row["mean_high"] for row in sweep] + [truth]
+    low, high = _domain(values, truth)
+    x_low, x_high = min(xs), max(xs) if max(xs) > min(xs) else min(xs) + 1
+    top, bottom = 22, height - 34
+
+    def sx(value: float) -> float:
+        return MARGIN + 18 + (value - x_low) / (x_high - x_low) * (width - 2 * MARGIN - 18)
+
+    def sy(value: float) -> float:
+        return bottom - (value - low) / (high - low) * (bottom - top)
+
+    band = " ".join(f"{sx(r['strength']):.1f},{sy(r['mean_high']):.1f}" for r in sweep)
+    band += " " + " ".join(f"{sx(r['strength']):.1f},{sy(r['mean_low']):.1f}" for r in reversed(sweep))
+    line = " ".join(f"{sx(r['strength']):.1f},{sy(r['mean_estimate']):.1f}" for r in sweep)
+    parts = [f"<svg id='{chart_id}' viewBox='0 0 {width} {height}' width='100%' role='img' xmlns='http://www.w3.org/2000/svg'>"]
+    parts.append(f"<polygon points='{band}' fill='{ORANGE}' fill-opacity='0.15'/>")
+    parts.append(f"<line x1='{MARGIN + 18}' y1='{sy(truth):.1f}' x2='{width - MARGIN}' y2='{sy(truth):.1f}' stroke='{GREEN}' stroke-width='2'/>")
+    parts.append(f"<text x='{width - MARGIN}' y='{sy(truth) - 6:.1f}' text-anchor='end' fill='{GREEN}' {FONT}>true value {_label(truth)}</text>")
+    if tipping is not None:
+        x = sx(tipping)
+        parts.append(f"<line x1='{x:.1f}' y1='{top - 8}' x2='{x:.1f}' y2='{bottom}' stroke='{RED}' stroke-width='1.5' stroke-dasharray='5 4'/>")
+        parts.append(f"<text x='{x + 5:.1f}' y='{top}' fill='{RED}' {FONT}>tipping point {_label(tipping)}</text>")
+    parts.append(f"<polyline points='{line}' fill='none' stroke='{ORANGE}' stroke-width='2.5'/>")
+    for i, r in enumerate(sweep):
+        parts.append(f"<circle class='pt' data-i='{i}' cx='{sx(r['strength']):.1f}' cy='{sy(r['mean_estimate']):.1f}' r='3.5' fill='{ORANGE}' stroke='#fff' stroke-width='1.5'/>")
+    # axes: strength along the bottom, estimate up the side
+    parts.append(f"<line x1='{MARGIN + 18}' y1='{bottom}' x2='{width - MARGIN}' y2='{bottom}' stroke='#d1d5db'/>")
+    for r in sweep:
+        parts.append(f"<text x='{sx(r['strength']):.1f}' y='{bottom + 16}' text-anchor='middle' fill='{TEXT}' {FONT}>{_label(r['strength'])}</text>")
+    parts.append(f"<text x='{width / 2:.0f}' y='{height - 2}' text-anchor='middle' fill='#6b7280' {FONT}>strength of the hidden confounder</text>")
+    for tick in _ticks(low, high, 4):
+        parts.append(f"<text x='{MARGIN + 12}' y='{sy(tick) + 4:.1f}' text-anchor='end' fill='{TEXT}' {FONT}>{_label(tick)}</text>")
+    parts.append("</svg>")
+    return "".join(parts)

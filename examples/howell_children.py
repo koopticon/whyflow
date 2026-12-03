@@ -58,6 +58,9 @@ def estimator():
 wf.add_adjustment_check()
 wf.add_recovery_test()
 
+# How strong would a confounder nobody measured have to be to break this?
+wf.add_sensitivity_check()
+
 
 @wf.step(
     kind="data",
