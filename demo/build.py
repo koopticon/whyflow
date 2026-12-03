@@ -26,8 +26,29 @@ DEMOS = [
         "script": "example.py",
         "slug": "right-way",
         "title": "The right way",
-        "story": "Total effect of age on children's weight. Height is a mediator, so the estimator leaves it "
-        "alone. Both tests pass.",
+        "story": "Total effect of age on children's weight, written as a simulation. Height is a mediator, so "
+        "the estimator leaves it alone. Every check passes.",
+    },
+    {
+        "script": "examples/plant_fungus.py",
+        "slug": "plant-fungus",
+        "title": "Book ch. 6: the plant fungus",
+        "story": "A yes/no treatment that works by stopping fungus. Leave fungus out and the effect is found; "
+        "'control for' it and the estimate collapses from 1.2 to 0.",
+    },
+    {
+        "script": "examples/admissions.py",
+        "slug": "admissions",
+        "title": "Book ch. 11: admissions",
+        "story": "A yes/no outcome. The true effect is a change in probability, so the estimator reports that, "
+        "not the logistic regression's log-odds coefficient.",
+    },
+    {
+        "script": "examples/waffle_divorce.py",
+        "slug": "waffle-divorce",
+        "title": "Book ch. 5: Waffle Houses and divorce",
+        "story": "Tested on a simulation where waffles do nothing, then run on the real 50 states: no effect once "
+        "the South is accounted for.",
     },
     {
         "script": "examples/mediator_mistake.py",
@@ -192,9 +213,9 @@ PAGE = """<!DOCTYPE html>
 
 <main class="wrap">
   <section>
-    <h2>Four example reports</h2>
-    <p class="sub">Each one is built from the examples in the repository, on every change. Two are built to fail,
-    because catching the mistake is the point.</p>
+    <h2>Example reports</h2>
+    <p class="sub">Each one is built from the examples in the repository, on every change, including three
+    classics from Statistical Rethinking. Two are built to fail, because catching the mistake is the point.</p>
     <div class="key"><span><i style="border-color:var(--green)"></i>the effect you want</span>
       <span><i style="border-color:var(--red);border-top-style:dashed"></i>bias leaking in</span></div>
     <div class="grid">__CARDS__</div>

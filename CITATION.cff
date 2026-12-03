@@ -8,7 +8,7 @@ abstract: >-
 authors:
   - family-names: Konialee
     given-names: Jawad
-version: 0.2.0
+version: 0.3.0
 date-released: 2026-12-04
 license: MIT
 repository-code: "https://github.com/koopticon/whyflow"

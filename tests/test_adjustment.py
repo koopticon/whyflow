@@ -121,13 +121,14 @@ def test_workflow_adjustment_check_uses_what_the_estimator_declares():
     wf.add_adjustment_check()
     results = wf.run()
     assert not results["adjustment_check"]["passed"]
-    assert "['height']" in wf.steps["adjustment_check"].code
+    assert results["adjustment_check"]["adjusts_for"] == ["height"]
 
 
-def test_estimator_must_declare_what_it_adjusts_for():
+def test_without_a_formula_the_estimator_must_declare_what_it_adjusts_for():
     wf = workflow(adjusts_for=None)
+    wf.add_adjustment_check()
     with pytest.raises(ValueError, match="adjusts_for"):
-        wf.add_adjustment_check()
+        wf.run()
 
 
 def test_report_lights_up_the_bias_path():

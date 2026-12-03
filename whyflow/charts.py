@@ -112,7 +112,8 @@ def sensitivity_chart(sweep: list[dict], truth: float, tipping: float | None, ch
                       width: int = 640, height: int = 240) -> str:
     """Estimate against hidden-confounder strength: the average range as a band, the truth as a line."""
     xs = [row["strength"] for row in sweep]
-    values = [row["mean_low"] for row in sweep] + [row["mean_high"] for row in sweep] + [truth]
+    truths = [row.get("true_value", truth) for row in sweep]
+    values = [row["mean_low"] for row in sweep] + [row["mean_high"] for row in sweep] + truths
     low, high = _domain(values, truth)
     x_low, x_high = min(xs), max(xs) if max(xs) > min(xs) else min(xs) + 1
     top, bottom = 22, height - 34
@@ -128,8 +129,13 @@ def sensitivity_chart(sweep: list[dict], truth: float, tipping: float | None, ch
     line = " ".join(f"{sx(r['strength']):.1f},{sy(r['mean_estimate']):.1f}" for r in sweep)
     parts = [f"<svg id='{chart_id}' viewBox='0 0 {width} {height}' width='100%' role='img' xmlns='http://www.w3.org/2000/svg'>"]
     parts.append(f"<polygon points='{band}' fill='{ORANGE}' fill-opacity='0.15'/>")
-    parts.append(f"<line x1='{MARGIN + 18}' y1='{sy(truth):.1f}' x2='{width - MARGIN}' y2='{sy(truth):.1f}' stroke='{GREEN}' stroke-width='2'/>")
-    parts.append(f"<text x='{width - MARGIN}' y='{sy(truth) - 6:.1f}' text-anchor='end' fill='{GREEN}' {FONT}>true value {_label(truth)}</text>")
+    if len(set(round(t, 9) for t in truths)) == 1:
+        parts.append(f"<line x1='{MARGIN + 18}' y1='{sy(truth):.1f}' x2='{width - MARGIN}' y2='{sy(truth):.1f}' stroke='{GREEN}' stroke-width='2'/>")
+        parts.append(f"<text x='{width - MARGIN}' y='{sy(truth) - 6:.1f}' text-anchor='end' fill='{GREEN}' {FONT}>true value {_label(truth)}</text>")
+    else:  # each strength has its own truth (curved models): draw it as a line through them
+        points = " ".join(f"{sx(r['strength']):.1f},{sy(t):.1f}" for r, t in zip(sweep, truths, strict=True))
+        parts.append(f"<polyline points='{points}' fill='none' stroke='{GREEN}' stroke-width='2'/>")
+        parts.append(f"<text x='{width - MARGIN}' y='{sy(truths[-1]) - 6:.1f}' text-anchor='end' fill='{GREEN}' {FONT}>true value</text>")
     if tipping is not None:
         x = sx(tipping)
         parts.append(f"<line x1='{x:.1f}' y1='{top - 8}' x2='{x:.1f}' y2='{bottom}' stroke='{RED}' stroke-width='1.5' stroke-dasharray='5 4'/>")

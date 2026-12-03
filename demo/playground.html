@@ -46,6 +46,9 @@
     <div class="bar">
       <select id="preset" aria-label="Example to load">
         <option value="right">The right way</option>
+        <option value="fungus">Book ch. 6: plant fungus</option>
+        <option value="admissions">Book ch. 11: admissions</option>
+        <option value="waffles">Book ch. 5: Waffle Houses</option>
         <option value="mediator">The mediator mistake</option>
         <option value="haunted">The haunted DAG</option>
       </select>
@@ -64,22 +67,27 @@
 
 <script id="preset-right" type="text/plain">import statsmodels.formula.api as smf
 
-from whyflow import DAG, Workflow
+from whyflow import Workflow
 
-wf = Workflow("Total effect of age on weight")
-
-
-@wf.step(kind="generative_model", why="Age makes children taller; age and height both make them heavier.")
-def generative_model():
-    return DAG().add("age").add("height", causes={"age": 2.0}).add("weight", causes={"age": 0.5, "height": 0.4})
+wf = Workflow("Total effect of age on weight in children")
 
 
-@wf.step(kind="estimand", why="The TOTAL effect of age, including the part that works through height.")
+# The generative model, written as a simulation: whyflow reads the causal diagram from it
+# and finds the true effect by running the experiment.
+@wf.simulation(why="Age makes children taller, and both age and height make them heavier.")
+def generative_model(s):
+    age = s.normal("age", 6, 3)
+    height = s.normal("height", 75 + 5 * age, 8)
+    s.normal("weight", -10 + 0.1 * age + 0.25 * height, 1.5)
+
+
+# A parameter named after a step receives that step's result.
+@wf.step(kind="estimand", why="The TOTAL effect of a year of age on weight, including the part through height.")
 def estimand(generative_model):
     return {"cause": "age", "outcome": "weight", "true_value": generative_model.total_effect("age", "weight")}
 
 
-@wf.step(kind="estimator", adjusts_for=[], why="Weight on age only: height is a mediator, so leave it out.")
+@wf.step(kind="estimator", why="Weight on age only: height is a mediator, so leave it out.")
 def estimator():
     def fit(data):
         model = smf.ols("weight ~ age", data=data).fit()
@@ -89,9 +97,125 @@ def estimator():
     return fit
 
 
-wf.add_adjustment_check()
+wf.add_adjustment_check()   # reads the formula above and checks it against the diagram
 wf.add_recovery_test(repeats=50)  # fewer than the default 100, so it's quick in a browser
-wf.add_sensitivity_check(strengths=(0, 0.2, 0.4, 0.6, 1.0), repeats=10)
+wf.add_sensitivity_check(strengths=(0, 0.25, 0.5, 0.75, 1.0), repeats=10)
+wf.run()
+</script>
+
+<script id="preset-fungus" type="text/plain">import statsmodels.formula.api as smf
+
+from whyflow import Workflow
+
+wf = Workflow("Plant fungus: total effect of the treatment on growth")
+
+
+@wf.simulation(why="Plants start at some height. The treatment cuts the chance of fungus; fungus slows growth.")
+def generative_model(s):
+    h0 = s.normal("h0", 10, 2)  # starting height
+    treatment = s.bernoulli("treatment", 0.5)  # half the plants get it
+    fungus = s.bernoulli("fungus", 0.5 - 0.4 * treatment)  # 50% chance of fungus without, 10% with
+    s.normal("h1", h0 + 5 - 3 * fungus, 1)  # final height
+
+
+@wf.step(kind="estimand", why="The TOTAL effect of the treatment on final height, including the part through fungus.")
+def estimand(generative_model):
+    return {"cause": "treatment", "outcome": "h1", "true_value": generative_model.total_effect("treatment", "h1")}
+
+
+@wf.step(kind="estimator",
+         why="Final height on treatment, plus starting height to sharpen the estimate. Not fungus: it's how the "
+             "treatment works.")
+def estimator():
+    def fit(data):
+        model = smf.ols("h1 ~ treatment + h0", data=data).fit()
+        low, high = model.conf_int().loc["treatment"]
+        return {"estimate": model.params["treatment"], "low": low, "high": high}
+
+    return fit
+
+
+wf.add_adjustment_check()  # reads the formula above: adjusting for h0 only
+wf.add_recovery_test(repeats=50)
+wf.add_sensitivity_check(strengths=(0, 0.5, 1.0, 2.0), repeats=10)
+wf.run()
+</script>
+
+<script id="preset-admissions" type="text/plain">import statsmodels.formula.api as smf
+
+from whyflow import Workflow, inv_logit
+
+wf = Workflow("Admissions: total effect of gender on the chance of admission")
+
+
+@wf.simulation(why="Women apply more to the harder department; departments treat everyone the same.")
+def generative_model(s):
+    gender = s.bernoulli("gender", 0.5)  # 1 = woman
+    department = s.bernoulli("department", 0.3 + 0.4 * gender)  # 1 = the harder department
+    s.bernoulli("admitted", inv_logit(0.5 - 1.5 * department))  # no direct effect of gender
+
+
+@wf.step(kind="estimand", why="The total effect of gender on the probability of admission (woman vs man).")
+def estimand(generative_model):
+    return {"cause": "gender", "outcome": "admitted", "true_value": generative_model.total_effect("gender", "admitted")}
+
+
+@wf.step(kind="estimator",
+         why="Logistic regression on gender alone, reported as the average change in admission probability "
+             "(not the log-odds coefficient).")
+def estimator():
+    def fit(data):
+        model = smf.logit("admitted ~ gender", data=data).fit(disp=0)
+        effect = model.get_margeff(at="overall", dummy=True).summary_frame().loc["gender"]
+        return {"estimate": effect.iloc[0], "low": effect.iloc[4], "high": effect.iloc[5]}
+
+    return fit
+
+
+wf.add_adjustment_check()
+wf.add_recovery_test(repeats=50)
+wf.add_sensitivity_check(strengths=(0, 0.5, 1.0, 2.0), repeats=10)
+wf.run()
+</script>
+
+<script id="preset-waffles" type="text/plain">import numpy as np
+import statsmodels.formula.api as smf
+
+from whyflow import Workflow
+
+wf = Workflow("Waffle Houses and divorce: is there any effect?")
+
+
+@wf.simulation(why="Southern states have more Waffle Houses, marry younger, and younger marriage means more divorce. "
+                   "Waffles themselves do nothing.")
+def generative_model(s):
+    south = s.bernoulli("South", 0.3)
+    age = s.normal("MedianAgeMarriage", 26.5 - 1.2 * south, 1.0)
+    marriage = s.normal("Marriage", 20 - 2.0 * (age - 26), 3.0)
+    s.poisson("WaffleHouses", np.exp(1.0 + 3.0 * south))
+    s.normal("Divorce", 9.7 - 1.0 * (age - 26) + 0.05 * (marriage - 20), 1.5)
+
+
+@wf.step(kind="estimand", why="The effect of one more Waffle House on the divorce rate (per 1,000 adults).")
+def estimand(generative_model):
+    return {"cause": "WaffleHouses", "outcome": "Divorce",
+            "true_value": generative_model.total_effect("WaffleHouses", "Divorce")}
+
+
+@wf.step(kind="estimator", why="Divorce on Waffle Houses, adjusting for the South to close the back door.")
+def estimator():
+    def fit(data):
+        model = smf.ols("Divorce ~ WaffleHouses + South", data=data).fit()
+        low, high = model.conf_int().loc["WaffleHouses"]
+        return {"estimate": model.params["WaffleHouses"], "low": low, "high": high}
+
+    return fit
+
+
+wf.add_adjustment_check()
+wf.add_recovery_test(n=50)  # 50 rows, like the 50 states: small data, wide ranges
+wf.add_sensitivity_check(n=50, strengths=(0, 0.5, 1.0, 2.0), repeats=10)
+
 wf.run()
 </script>
 
@@ -170,7 +294,10 @@ wf.run()
 <script src="https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.js"></script>
 <script>
   const TIPS = {
-    right: "Try it: change the formula to <code>weight ~ age + height</code> and <code>adjusts_for=[\"height\"]</code>, then run.",
+    right: "Try it: change the formula to <code>weight ~ age + height</code> and run. whyflow reads the formula, so nothing else needs changing.",
+    fungus: "Try it: add <code>+ fungus</code> to the formula. Both checks fail, and the estimate drops from 1.2 to about 0.",
+    admissions: "Try it: report the raw coefficient, <code>\"estimate\": model.params[\"gender\"]</code>. The recovery test fails: log-odds aren't probabilities.",
+    waffles: "Try it: remove <code>+ South</code> from the formula. The diagram finds the open back door, and the simulation finds a fake waffle effect.",
     mediator: "Try it: fix the mistake. Remove <code>+ height</code> from the formula and set <code>adjusts_for=[]</code>.",
     haunted: "Try it: make U measured (<code>observed=True</code>), add it to the formula and to <code>adjusts_for</code>.",
   };
