@@ -11,6 +11,7 @@ import os
 import runpy
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -140,6 +141,7 @@ PAGE = """<!DOCTYPE html>
   .lead { font-size: 1.15rem; line-height: 1.6; color: #d1d5db; max-width: 62ch; margin: 0 0 2rem; }
   .actions { display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: center; }
   .button { background: #f9fafb; color: #111827; padding: 0.7rem 1.1rem; border-radius: 8px; text-decoration: none; font-weight: 600; }
+  .button.ghost { background: transparent; color: #f9fafb; border: 1px solid #4b5563; }
   .install { font-family: ui-monospace, monospace; font-size: 0.9rem; background: #1f2937; color: #e5e7eb; padding: 0.7rem 1rem; border-radius: 8px; border: 1px solid #374151; }
   section { padding: 3.5rem 0 1rem; }
   h2 { font-size: 1.6rem; margin: 0 0 0.4rem; }
@@ -179,7 +181,8 @@ PAGE = """<!DOCTYPE html>
     simulated data before you trust it on real data. whyflow turns that workflow into one page you can share,
     with the code of every step attached to the diagram.</p>
     <div class="actions">
-      <a class="button" href="__REPO__">View on GitHub</a>
+      <a class="button" href="playground.html">Try it in your browser</a>
+      <a class="button ghost" href="__REPO__">GitHub</a>
       <span class="install">pip install whyflow</span>
     </div>
     </div>
@@ -233,6 +236,17 @@ PAGE = """<!DOCTYPE html>
 """
 
 
+def build_playground() -> None:
+    """The in-browser playground: the current whyflow as a wheel, installed into Pyodide by the page."""
+    wheels = SITE / "wheels"
+    subprocess.run(
+        [sys.executable, "-m", "pip", "wheel", "--no-deps", "--quiet", "-w", str(wheels), str(ROOT)], check=True
+    )
+    wheel = next(wheels.glob("whyflow-*.whl")).name
+    page = (ROOT / "demo" / "playground.html").read_text(encoding="utf-8").replace("__WHEEL__", f"wheels/{wheel}")
+    (SITE / "playground.html").write_text(page, encoding="utf-8")
+
+
 def main() -> None:
     shutil.rmtree(SITE, ignore_errors=True)
     SITE.mkdir()
@@ -246,6 +260,7 @@ def main() -> None:
     (SITE / "index.html").write_text(page, encoding="utf-8")
     for asset in ("icon.svg", "logo-dark.svg", "hero.gif"):
         shutil.copy(ROOT / "docs" / asset, SITE / asset)
+    build_playground()
     print(f"Demo site written to {SITE / 'index.html'} with {len(demos)} example reports.")
 
 
