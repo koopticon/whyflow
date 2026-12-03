@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "whyflow"
-version = "0.1.0"
-description = "Python workflows where every step carries its code and the reason it exists."
+version = "0.2.0"
+description = "Statistical workflows that carry their reasons, their code and their tests."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -26,10 +26,14 @@ classifiers = [
 Homepage = "https://koopticon.github.io/whyflow/"
 Repository = "https://github.com/koopticon/whyflow"
 Issues = "https://github.com/koopticon/whyflow/issues"
+Changelog = "https://github.com/koopticon/whyflow/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 bayes = ["pymc"]
 dev = ["pytest", "ruff", "statsmodels"]
+
+[tool.hatch.build.targets.sdist]
+exclude = ["docs", "demo", "_site", "examples/*.html"]
 
 [tool.ruff]
 line-length = 120

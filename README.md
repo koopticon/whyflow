@@ -1,39 +1,54 @@
-# whyflow
+<p align="center">
+  <a href="https://koopticon.github.io/whyflow/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/koopticon/whyflow/main/docs/logo-dark.svg">
+      <img alt="whyflow" src="https://raw.githubusercontent.com/koopticon/whyflow/main/docs/logo.svg" height="72">
+    </picture>
+  </a>
+</p>
 
-![tests](https://github.com/koopticon/whyflow/actions/workflows/tests.yml/badge.svg)
+<p align="center"><em>Statistical workflows that carry their reasons, their code and their tests.</em></p>
 
-**Python workflows where every step carries its code and the reason it exists.**
+<p align="center">
+  <a href="https://github.com/koopticon/whyflow/actions/workflows/tests.yml"><img alt="tests" src="https://github.com/koopticon/whyflow/actions/workflows/tests.yml/badge.svg"></a>
+  <a href="https://pypi.org/project/whyflow/"><img alt="PyPI" src="https://img.shields.io/pypi/v/whyflow?color=0d9488"></a>
+  <a href="https://pypi.org/project/whyflow/"><img alt="Python versions" src="https://img.shields.io/pypi/pyversions/whyflow"></a>
+  <a href="https://github.com/koopticon/whyflow/blob/main/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
+</p>
 
-whyflow follows the workflow Richard McElreath teaches in *Statistical Rethinking*: write down how you
-think the data came about, say what you want to know, check that your estimator gets the right answer on
-simulated data where you know the truth, and only then run it on real data. Every step records **why**
-it's there, and the whole analysis becomes one clickable report.
+<p align="center">
+  <a href="https://koopticon.github.io/whyflow/"><strong>Live demo</strong></a> ·
+  <a href="#quickstart">Quickstart</a> ·
+  <a href="#what-it-checks">What it checks</a> ·
+  <a href="#how-it-compares">How it compares</a> ·
+  <a href="#examples">Examples</a> ·
+  <a href="#cite">Cite</a>
+</p>
 
-**[See it live: four example reports →](https://koopticon.github.io/whyflow/)** Two of them are built to fail,
-because catching the mistake is the point.
+<p align="center">
+  <img alt="Clicking through a whyflow report: the workflow diagram, a recovery test's charts, and the sensitivity slider" src="https://raw.githubusercontent.com/koopticon/whyflow/main/docs/hero.gif" width="820">
+</p>
 
-![A whyflow report: the workflow diagram, then each step with its reason, code and result](docs/report.png)
+whyflow turns the statistical workflow Richard McElreath teaches in *Statistical Rethinking* into code you can
+run and a report you can share. You write down how you think the data came about, what you want to know, and
+how you'll estimate it, and every step has to say **why** it's there. Before you touch real data, whyflow
+checks the estimator three ways, and the whole analysis becomes one page where each box in the diagram opens
+the code behind it.
 
-## Why
+In his 2026 lectures McElreath said he knew of no tool that attaches each step's code to the workflow diagram,
+and asked if anyone would build one. This is one answer.
 
-Pipeline tools record *what* ran. They don't record *why*: why these variables, why this model, how you
-know the estimator works. That reasoning usually lives in someone's head or in a comment that goes stale.
-
-In whyflow a step can't exist without its reason, and the step that matters most in McElreath's workflow,
-testing the estimator on simulated data before trusting it on real data, is built in. Skip it, and whyflow
-tells you.
-
-The idea comes from McElreath's description of *estiplans* in Statistical Rethinking (2026): a workflow
-diagram where each step carries its code and its justification. whyflow is one Python take on it.
+<p align="center">
+  <img alt="The workflow: generative model, estimand, estimator, test before you invest (diagram check, recovery test, sensitivity), then real data" src="https://raw.githubusercontent.com/koopticon/whyflow/main/docs/workflow.png" width="900">
+</p>
 
 ## Install
 
 ```bash
-pip install git+https://github.com/koopticon/whyflow
+pip install whyflow
 ```
 
-The examples also use `statsmodels` (`pip install statsmodels`); the Bayesian example uses PyMC
-(`pip install pymc`).
+Python 3.11+. The examples also use `statsmodels`; the Bayesian one uses PyMC (`pip install "whyflow[bayes]"`).
 
 ## Quickstart
 
@@ -50,13 +65,13 @@ def generative_model():
     return DAG().add("age").add("height", causes={"age": 2.0}).add("weight", causes={"age": 0.5, "height": 0.4})
 
 
-@wf.step(kind="estimand", needs=["generative_model"], why="The TOTAL effect of age, including through height.")
-def estimand(dag):
-    return {"cause": "age", "outcome": "weight", "true_value": dag.total_effect("age", "weight")}
+# A parameter named after a step receives that step's result.
+@wf.step(kind="estimand", why="The TOTAL effect of age, including the part that works through height.")
+def estimand(generative_model):
+    return {"cause": "age", "outcome": "weight", "true_value": generative_model.total_effect("age", "weight")}
 
 
-@wf.step(kind="estimator", adjusts_for=[],
-         why="Weight on age only: height is a mediator, adjusting for it would hide part of the effect.")
+@wf.step(kind="estimator", adjusts_for=[], why="Weight on age only: height is a mediator, so leave it out.")
 def estimator():
     def fit(data):
         model = smf.ols("weight ~ age", data=data).fit()
@@ -66,72 +81,115 @@ def estimator():
     return fit
 
 
-wf.add_adjustment_check()  # read the causal diagram: is adjusting for nothing right for this question?
-wf.add_recovery_test()  # simulate 100 datasets from the model, check the estimator finds the true effect (1.3)
+wf.add_adjustment_check()   # does the causal diagram agree with what the estimator adjusts for?
+wf.add_recovery_test()      # 100 simulated datasets: does it find the true effect, 1.3?
+wf.add_sensitivity_check()  # how strong would an unmeasured confounder have to be to break it?
 
 wf.run()
-wf.report("report.html")  # open it in a browser
+wf.report("report.html")    # or, in a Jupyter notebook, end a cell with: wf
 ```
 
-Change the estimator to `weight ~ age + height` with `adjusts_for=["height"]` and run it again. Both tests
-fail: the adjustment check says height is a mediator before any data is touched, and the recovery test shows
-the cost, an estimate of 0.5 instead of 1.3. That's the mistake the workflow is there to catch.
+Now change the estimator to `weight ~ age + height` with `adjusts_for=["height"]` and run it again. The
+diagram check flags height as a mediator before any data exists, and the recovery test shows the cost: an
+estimate of 0.5 instead of 1.3.
 
-## What's in it
+## What it checks
 
-| | |
-|---|---|
-| **Steps with reasons** | `@wf.step(kind=..., why=..., needs=[...])`. Kinds: `generative_model`, `estimand`, `estimator`, `test`, `data`, `analysis`. A step without a `why` is refused. |
-| **Simulation** | `DAG().add(name, causes={...}, noise=..., intercept=..., observed=...)`, then `.simulate(n)` and `.total_effect(cause, outcome)`. Variables with `observed=False` shape the data but are left out of it, like in real life. |
-| **Good and bad controls** | Estimators declare `adjusts_for=[...]`, and `wf.add_adjustment_check()` checks it against the causal diagram: mediators, colliders, things caused by the outcome, back doors left open. It suggests the smallest sets that work, and says so when an unmeasured variable means none does. In the report, the effect's paths are drawn green and bias leaking through open paths moves in red. |
-| **Recovery test** | `wf.add_recovery_test()` simulates 100 datasets where the truth is known and checks that the estimator's ranges catch it about as often as they promise (their coverage), with its average error. The report charts every simulation. |
-| **Test before you invest** | An `analysis` step whose estimator hasn't passed a test gets a warning, and a ⚠️ in the report. A warning, not a lock. |
-| **Bayesian estimators** | Fit with any library, then `summarize_samples(posterior)` returns the mean and an 89% interval. |
-| **The report** | `wf.report("report.html")`: the workflow diagram, your causal diagram, and each step's reason, code and result. |
+### Good and bad controls, from the diagram alone
+
+Declare what the estimator adjusts for, and whyflow reads the causal diagram: mediators, colliders, things
+caused by the outcome, back doors left open. It suggests the smallest sets that work, and says plainly when an
+unmeasured variable means none does. The paths that carry the effect you want are green; bias leaking in moves
+along its path in red.
+
+<p align="center"><img alt="The haunted DAG: adjusting for G leaves the path through the unmeasured U open, drawn as moving red arrows" src="https://raw.githubusercontent.com/koopticon/whyflow/main/docs/controls.gif" width="720"></p>
+
+### Recovery on simulated data
+
+100 datasets where the truth is known. Does the estimator find it, and do its ranges catch it as often as they
+promise? The pass mark allows for the luck of 100 tries, so a good estimator doesn't fail by chance.
+
+<p align="center"><img alt="Recovery test: where the 100 estimates landed, and every simulation's range in green or red" src="https://raw.githubusercontent.com/koopticon/whyflow/main/docs/recovery.png" width="720"></p>
+
+### Sensitivity: what would break it?
+
+The diagram only holds the confounders you thought of. This step adds one you didn't, at growing strengths,
+and finds the tipping point where the estimator stops finding the truth. Drag the slider in the report to see
+each strength.
+
+<p align="center"><img alt="Sensitivity analysis: the estimate drifting away from the truth as a hidden confounder gets stronger, with the tipping point marked" src="https://raw.githubusercontent.com/koopticon/whyflow/main/docs/sensitivity.png" width="720"></p>
+
+And one rule ties it together: an `analysis` step whose estimator hasn't passed a test gets a warning, and a
+⚠️ in the report. Test before you invest.
+
+## How it compares
+
+whyflow doesn't replace these tools; it sits between them. Draw your diagram in dagitty, borrow estimators
+from DoWhy, run big pipelines in targets or Hamilton. whyflow is for keeping one analysis's reasoning, code
+and tests together.
+
+| | whyflow | [dagitty](https://www.dagitty.net) | [DoWhy](https://github.com/py-why/dowhy) | [estiplan](https://github.com/rsmeyerlorey/estiplan) | [targets](https://github.com/ropensci/targets) / [Hamilton](https://github.com/apache/hamilton) |
+|---|:---:|:---:|:---:|:---:|:---:|
+| Analysis drawn as a diagram of steps | ✅ | | | ✅ | ✅ |
+| Each step's code attached to the diagram | ✅ | | | | partly |
+| Every step must say why | ✅ | | | | |
+| Adjustment sets from a causal DAG | ✅ | ✅ | ✅ | ✅ | |
+| Estimator tested on simulated data with a known truth | ✅ | | partly | | |
+| Sensitivity to an unmeasured confounder | ✅ | | ✅ | | |
+| Built-in estimation methods | bring your own | | ✅ | brms code | |
+| Caching, big pipelines | | | | | ✅ |
+| Language | Python | web, R | Python | web app | R / Python |
+
+## More
+
+- **Bayesian estimators.** Fit with PyMC (or anything), then `summarize_samples(posterior)` gives the mean and
+  an 89% interval; the recovery test then expects 89% coverage.
+- **Unmeasured variables.** `DAG().add("U", observed=False)` shapes the simulated data but is left out of it,
+  like in real life.
+- **Jupyter.** End a cell with `wf` and the report appears inline.
+- **Steps without boilerplate.** Name a parameter after a step to receive its result, or list them with
+  `needs=[...]` and name the parameters as you like.
 
 ## Examples
 
-- [`examples/howell_children.py`](examples/howell_children.py): the total effect of age on children's weight,
-  on real data (Nancy Howell's !Kung San census, as used in Statistical Rethinking). Result: about
-  **1.34 kg per year**.
-- [`examples/howell_children_pymc.py`](examples/howell_children_pymc.py): the same analysis with a Bayesian
-  model in PyMC.
-- [`example.py`](example.py): the simulated version from the quickstart.
-- [`examples/mediator_mistake.py`](examples/mediator_mistake.py): the quickstart's question with the most
-  common mistake, "controlling for" the mediator. Both tests fail; the estimate is 0.5 instead of 1.3.
-- [`examples/haunted_dag.py`](examples/haunted_dag.py): a workflow that *should* fail, McElreath's "haunted
-  DAG". An unmeasured neighborhood effect confounds parents' and children's education, and no adjustment can
-  fix it. The adjustment check says so up front; the recovery test confirms it (1.8 instead of 1.0).
+Every example also runs on the [live demo](https://koopticon.github.io/whyflow/), rebuilt on each change.
+
+| Example | What it shows |
+|---|---|
+| [`example.py`](example.py) | The quickstart: all three checks pass; a hidden confounder of 0.3 would break it. |
+| [`examples/mediator_mistake.py`](examples/mediator_mistake.py) | The most common mistake, "controlling for" a mediator. Both tests fail: 0.5 instead of 1.3. |
+| [`examples/haunted_dag.py`](examples/haunted_dag.py) | McElreath's haunted DAG: an unmeasured confounder no adjustment can fix. |
+| [`examples/howell_children.py`](examples/howell_children.py) | Real data, the !Kung San census from the book: about **1.34 kg per year** of age. |
+| [`examples/howell_children_pymc.py`](examples/howell_children_pymc.py) | The same analysis with a Bayesian model in PyMC. |
 
 The Howell data is downloaded from the [rethinking](https://github.com/rmcelreath/rethinking) repository when
-an example runs; it isn't included here.
-
-`python demo/build.py` runs the examples and builds the demo website into `_site/`. GitHub Actions does the
-same on every push to main and publishes it.
+an example runs; it isn't included here. `python demo/build.py` builds the demo site into `_site/`.
 
 ## Current limits
 
-- Simulation covers continuous variables with straight-line relationships.
-- The true value is the **total** effect of one variable on another.
-- The adjustment check trusts what `adjusts_for` says; it can't read your model formula. The recovery test is
-  what catches an estimator that does something different from what it declares.
-- The adjustment check lists every path between cause and outcome, which is fine for diagrams of a few dozen
-  variables but slow for very large ones.
-- Every run re-runs every step.
+- Simulation covers continuous variables with straight-line relationships, and the target is a **total**
+  effect of one variable on another.
+- The diagram check trusts what `adjusts_for` says; it can't read your model formula. The recovery test is what
+  catches an estimator that does something different from what it declares.
+- The diagram check lists every path between cause and outcome: fine for a few dozen variables, slow for very
+  large diagrams.
+- Every run re-runs every step (no caching yet).
 
-## Related work
+## Cite
 
-- [**estiplan**](https://github.com/rsmeyerlorey/estiplan) by Robin: a browser app for planning the same
-  workflow: draw the causal diagram, declare the estimand, find the adjustment set, and get `brms` code for R.
-  estiplan helps you *plan* an analysis; whyflow *runs* it in Python and keeps the reasons with it.
-- [YesWorkflow](https://github.com/yesworkflow-org/yw-prototypes): workflow diagrams from comments in scripts.
-- [targets](https://github.com/ropensci/targets): R's pipeline tool, which McElreath points to as a base.
+If whyflow helps your work, please cite it. GitHub's **Cite this repository** button (from
+[`CITATION.cff`](CITATION.cff)) gives APA and BibTeX.
 
-## Feedback
+## Contributing and feedback
 
-whyflow is young. If you try it, especially while working through Statistical Rethinking in Python, I'd
-like to hear what worked and what didn't: open an [issue](https://github.com/koopticon/whyflow/issues).
+whyflow is young. If you try it, especially while working through Statistical Rethinking in Python, tell me
+what worked and what didn't in an [issue](https://github.com/koopticon/whyflow/issues). To work on the code,
+see [CONTRIBUTING.md](CONTRIBUTING.md). Changes are listed in the [changelog](CHANGELOG.md).
+
+Inspired by Richard McElreath's *Statistical Rethinking* and its *estiplans*, and by
+[YesWorkflow](https://github.com/yesworkflow-org/yw-prototypes), which draws workflow diagrams from comments in
+scripts.
 
 ## License
 
-MIT
+[MIT](LICENSE)

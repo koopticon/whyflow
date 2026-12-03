@@ -121,6 +121,11 @@ PAGE = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>whyflow: statistical workflows with their reasons, code and tests</title>
 <meta name="description" content="A Python tool for Richard McElreath's statistical workflow: every step carries its reason, its code and a test.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<meta property="og:title" content="whyflow: statistical workflows that carry their reasons">
+<meta property="og:description" content="Causal diagram, estimator and tests in one report. Bias paths light up before you touch real data.">
+<meta property="og:image" content="https://raw.githubusercontent.com/koopticon/whyflow/main/docs/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
 <style>
   :root { --ink: #111827; --muted: #6b7280; --line: #e5e7eb; --green: #16a34a; --red: #dc2626; }
   * { box-sizing: border-box; }
@@ -128,7 +133,10 @@ PAGE = """<!DOCTYPE html>
   .wrap { max-width: 1080px; margin: 0 auto; padding: 0 1.25rem; }
   header { background: #111827; color: #f9fafb; padding: 4.5rem 0 3.5rem; }
   .name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1rem; color: #9ca3af; letter-spacing: 0.04em; }
-  h1 { font-size: clamp(2rem, 4.5vw, 3.2rem); line-height: 1.1; margin: 0.6rem 0 1rem; max-width: 18ch; }
+  h1 { font-size: clamp(2rem, 3.6vw, 2.75rem); line-height: 1.1; margin: 0.6rem 0 1rem; max-width: 20ch; }
+  .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 520px); gap: 2.5rem; align-items: center; }
+  .hero img.shot { width: 100%; border-radius: 12px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45); }
+  @media (max-width: 900px) { .hero { grid-template-columns: 1fr; } }
   .lead { font-size: 1.15rem; line-height: 1.6; color: #d1d5db; max-width: 62ch; margin: 0 0 2rem; }
   .actions { display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: center; }
   .button { background: #f9fafb; color: #111827; padding: 0.7rem 1.1rem; border-radius: 8px; text-decoration: none; font-weight: 600; }
@@ -163,16 +171,19 @@ PAGE = """<!DOCTYPE html>
 </head>
 <body>
 <header>
-  <div class="wrap">
-    <div class="name">whyflow</div>
+  <div class="wrap hero">
+    <div>
+    <img src="logo-dark.svg" alt="whyflow" height="46">
     <h1>Statistical workflows that carry their reasons.</h1>
     <p class="lead">Draw the causal model, write down why each step exists, and prove the estimator works on
     simulated data before you trust it on real data. whyflow turns that workflow into one page you can share,
     with the code of every step attached to the diagram.</p>
     <div class="actions">
       <a class="button" href="__REPO__">View on GitHub</a>
-      <span class="install">pip install git+__REPO__</span>
+      <span class="install">pip install whyflow</span>
     </div>
+    </div>
+    <img class="shot" src="hero.gif" alt="Clicking through a whyflow report">
   </div>
 </header>
 
@@ -233,6 +244,8 @@ def main() -> None:
         .replace("__DATE__", datetime.date.today().isoformat())
     )
     (SITE / "index.html").write_text(page, encoding="utf-8")
+    for asset in ("icon.svg", "logo-dark.svg", "hero.gif"):
+        shutil.copy(ROOT / "docs" / asset, SITE / asset)
     print(f"Demo site written to {SITE / 'index.html'} with {len(demos)} example reports.")
 
 
