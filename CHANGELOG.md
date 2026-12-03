@@ -19,6 +19,8 @@ First release on PyPI: `pip install whyflow`.
 - **Unmeasured variables**: `DAG().add("U", observed=False)`.
 - **Needs from parameter names**: `def estimand(generative_model):` receives that step's result.
 - **Jupyter display**: end a cell with `wf`.
+- **Playground**: run and edit whyflow workflows in the browser, no installation (Python runs locally via
+  Pyodide), at https://koopticon.github.io/whyflow/playground.html.
 - **Live demo site**, rebuilt from the examples on every change, and two examples built to fail:
   `mediator_mistake.py` and `haunted_dag.py`.
 - Logo, a rebuilt README, `CITATION.cff`, this changelog and `CONTRIBUTING.md`.

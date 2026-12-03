@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>whyflow playground: run a statistical workflow in your browser</title>
+<meta name="description" content="Edit a whyflow workflow and run it in your browser, no installation: Python runs locally through Pyodide.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.21/lib/codemirror.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; color: #111827; background: #fafaf9; display: flex; flex-direction: column; }
+  header { background: #111827; color: #f9fafb; padding: 0.7rem 1.2rem; display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+  header a { color: #d1d5db; text-decoration: none; font-size: 0.9rem; }
+  header .title { font-weight: 600; margin-right: auto; display: flex; align-items: center; gap: 0.7rem; }
+  main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); min-height: 0; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; grid-auto-rows: minmax(70vh, auto); } }
+  .left { display: flex; flex-direction: column; border-right: 1px solid #e5e7eb; min-height: 0; }
+  .bar { display: flex; gap: 0.6rem; align-items: center; padding: 0.6rem 0.8rem; border-bottom: 1px solid #e5e7eb; background: #fff; flex-wrap: wrap; }
+  select, button { font: inherit; font-size: 0.9rem; border-radius: 8px; border: 1px solid #d1d5db; padding: 0.35rem 0.6rem; background: #fff; }
+  button.run { background: #0d9488; color: #fff; border-color: #0d9488; font-weight: 600; padding: 0.4rem 1rem; cursor: pointer; }
+  button.run:disabled { background: #94a3b8; border-color: #94a3b8; cursor: wait; }
+  .hint { color: #6b7280; font-size: 0.85rem; }
+  .editor { flex: 1; min-height: 0; }
+  .CodeMirror { height: 100%; font-size: 13.5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .tip { padding: 0.55rem 0.8rem; font-size: 0.88rem; color: #374151; background: #fffbeb; border-top: 1px solid #fde68a; }
+  .console { height: 9.5rem; overflow: auto; margin: 0; padding: 0.6rem 0.8rem; background: #0b1020; color: #cbd5e1; font: 12.5px/1.45 ui-monospace, monospace; white-space: pre-wrap; }
+  .console .err { color: #fca5a5; }
+  .right { position: relative; min-height: 0; background: #fff; }
+  iframe { width: 100%; height: 100%; border: 0; display: block; }
+  .status { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.8rem; color: #4b5563; background: #fff; text-align: center; padding: 2rem; }
+  .status.hidden { display: none; }
+  .spinner { width: 34px; height: 34px; border: 3px solid #e5e7eb; border-top-color: #0d9488; border-radius: 50%; animation: spin 0.9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<header>
+  <span class="title"><a href="./"><img src="logo-dark.svg" alt="whyflow" height="26"></a> playground</span>
+  <a href="./">← examples</a>
+  <a href="https://github.com/koopticon/whyflow">GitHub</a>
+</header>
+<main>
+  <section class="left">
+    <div class="bar">
+      <select id="preset" aria-label="Example to load">
+        <option value="right">The right way</option>
+        <option value="mediator">The mediator mistake</option>
+        <option value="haunted">The haunted DAG</option>
+      </select>
+      <button class="run" id="run" disabled>Loading…</button>
+      <span class="hint">Ctrl/⌘ + Enter runs it</span>
+    </div>
+    <div class="editor" id="editor"></div>
+    <div class="tip" id="tip"></div>
+    <pre class="console" id="console" aria-live="polite"></pre>
+  </section>
+  <section class="right">
+    <iframe id="report" title="whyflow report" sandbox="allow-scripts allow-same-origin"></iframe>
+    <div class="status" id="status"><div class="spinner"></div><div id="status-text">Starting Python in your browser…<br><small>The first visit downloads about 30 MB; after that it's cached.</small></div></div>
+  </section>
+</main>
+
+<script id="preset-right" type="text/plain">import statsmodels.formula.api as smf
+
+from whyflow import DAG, Workflow
+
+wf = Workflow("Total effect of age on weight")
+
+
+@wf.step(kind="generative_model", why="Age makes children taller; age and height both make them heavier.")
+def generative_model():
+    return DAG().add("age").add("height", causes={"age": 2.0}).add("weight", causes={"age": 0.5, "height": 0.4})
+
+
+@wf.step(kind="estimand", why="The TOTAL effect of age, including the part that works through height.")
+def estimand(generative_model):
+    return {"cause": "age", "outcome": "weight", "true_value": generative_model.total_effect("age", "weight")}
+
+
+@wf.step(kind="estimator", adjusts_for=[], why="Weight on age only: height is a mediator, so leave it out.")
+def estimator():
+    def fit(data):
+        model = smf.ols("weight ~ age", data=data).fit()
+        low, high = model.conf_int().loc["age"]
+        return {"estimate": model.params["age"], "low": low, "high": high}
+
+    return fit
+
+
+wf.add_adjustment_check()
+wf.add_recovery_test(repeats=50)  # fewer than the default 100, so it's quick in a browser
+wf.add_sensitivity_check(strengths=(0, 0.2, 0.4, 0.6, 1.0), repeats=10)
+wf.run()
+</script>
+
+<script id="preset-mediator" type="text/plain">import statsmodels.formula.api as smf
+
+from whyflow import DAG, Workflow
+
+wf = Workflow("The mediator mistake: adjusting for height")
+
+
+@wf.step(kind="generative_model", why="Age makes children taller; age and height both make them heavier.")
+def generative_model():
+    return DAG().add("age").add("height", causes={"age": 2.0}).add("weight", causes={"age": 0.5, "height": 0.4})
+
+
+@wf.step(kind="estimand", why="The TOTAL effect of age, including the part that works through height.")
+def estimand(generative_model):
+    return {"cause": "age", "outcome": "weight", "true_value": generative_model.total_effect("age", "weight")}
+
+
+@wf.step(kind="estimator", adjusts_for=["height"], why="'Control for' height. (This is the mistake.)")
+def estimator():
+    def fit(data):
+        model = smf.ols("weight ~ age + height", data=data).fit()
+        low, high = model.conf_int().loc["age"]
+        return {"estimate": model.params["age"], "low": low, "high": high}
+
+    return fit
+
+
+wf.add_adjustment_check()
+wf.add_recovery_test(repeats=50)
+wf.run()
+</script>
+
+<script id="preset-haunted" type="text/plain">import statsmodels.formula.api as smf
+
+from whyflow import DAG, Workflow
+
+wf = Workflow("Haunted DAG: effect of parents' education on children's")
+
+
+@wf.step(kind="generative_model", why="Grandparents shape parents and children; an unmeasured neighborhood (U) shapes both.")
+def generative_model():
+    return (
+        DAG()
+        .add("U", observed=False)
+        .add("G")
+        .add("P", causes={"G": 1.0, "U": 2.0})
+        .add("C", causes={"P": 1.0, "G": 0.0, "U": 2.0})
+    )
+
+
+@wf.step(kind="estimand", why="The total effect of parents' education on children's.")
+def estimand(generative_model):
+    return {"cause": "P", "outcome": "C"}
+
+
+@wf.step(kind="estimator", adjusts_for=["G"], why="Adjust for G to close the back door through the grandparents.")
+def estimator():
+    def fit(data):
+        model = smf.ols("C ~ P + G", data=data).fit()
+        low, high = model.conf_int().loc["P"]
+        return {"estimate": model.params["P"], "low": low, "high": high}
+
+    return fit
+
+
+wf.add_adjustment_check()
+wf.add_recovery_test(repeats=50)
+wf.run()
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.21/lib/codemirror.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.21/mode/python/python.js"></script>
+<script src="https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.js"></script>
+<script>
+  const TIPS = {
+    right: "Try it: change the formula to <code>weight ~ age + height</code> and <code>adjusts_for=[\"height\"]</code>, then run.",
+    mediator: "Try it: fix the mistake. Remove <code>+ height</code> from the formula and set <code>adjusts_for=[]</code>.",
+    haunted: "Try it: make U measured (<code>observed=True</code>), add it to the formula and to <code>adjusts_for</code>.",
+  };
+  const WHEEL = "__WHEEL__";
+  const editor = CodeMirror(document.getElementById("editor"), { mode: "python", lineNumbers: true, indentUnit: 4, viewportMargin: 20 });
+  const runButton = document.getElementById("run"), preset = document.getElementById("preset");
+  const consoleBox = document.getElementById("console"), statusBox = document.getElementById("status");
+  const statusText = document.getElementById("status-text"), frame = document.getElementById("report");
+
+  function load(name) {
+    editor.setValue(document.getElementById("preset-" + name).textContent.trim() + "\n");
+    document.getElementById("tip").innerHTML = TIPS[name];
+  }
+  function log(text, isError) {
+    const line = document.createElement("span");
+    if (isError) line.className = "err";
+    line.textContent = text + "\n";
+    consoleBox.appendChild(line);
+    consoleBox.scrollTop = consoleBox.scrollHeight;
+  }
+  function status(html) {
+    statusBox.classList.toggle("hidden", !html);
+    if (html) statusText.innerHTML = html;
+  }
+
+  preset.addEventListener("change", () => load(preset.value));
+  load("right");
+
+  const ready = (async () => {
+    const pyodide = await loadPyodide({ stdout: (s) => log(s), stderr: (s) => log(s, true) });
+    status("Loading numpy, pandas and statsmodels…");
+    await pyodide.loadPackage(["numpy", "pandas", "statsmodels", "micropip"]);
+    status("Installing whyflow…");
+    const micropip = pyodide.pyimport("micropip");
+    await micropip.install(new URL(WHEEL, location.href).href);
+    return pyodide;
+  })();
+
+  async function run() {
+    runButton.disabled = true;
+    runButton.textContent = "Running…";
+    consoleBox.textContent = "";
+    status("Running the workflow…<br><small>Each simulation fits the estimator once; this takes a few seconds.</small>");
+    try {
+      const pyodide = await ready;
+      // Run the code from a real file, so the report can show each step's code (and errors point at lines).
+      pyodide.FS.writeFile("/home/pyodide/workflow.py", editor.getValue());
+      const scope = await pyodide.runPythonAsync(
+        "import linecache, runpy\nlinecache.clearcache()\nrunpy.run_path('/home/pyodide/workflow.py', run_name='__main__')"
+      );
+      const wf = scope.get("wf");
+      if (!wf) throw new Error("The code should create a workflow named wf.");
+      const render = pyodide.pyimport("whyflow.report").render;
+      frame.srcdoc = render(wf);
+      status("");
+    } catch (error) {
+      log(String(error.message || error), true);
+      status("Something went wrong; the details are in the box under the code.");
+    } finally {
+      runButton.disabled = false;
+      runButton.textContent = "Run ▶";
+    }
+  }
+
+  runButton.addEventListener("click", run);
+  editor.setOption("extraKeys", { "Ctrl-Enter": run, "Cmd-Enter": run });
+  ready.then(run).catch((error) => {
+    log(String(error.message || error), true);
+    status("Python couldn't start in this browser. Try a recent Chrome, Firefox or Safari.");
+  });
+</script>
+</body>
+</html>

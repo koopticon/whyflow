@@ -18,6 +18,7 @@
 
 <p align="center">
   <a href="https://koopticon.github.io/whyflow/"><strong>Live demo</strong></a> ·
+  <a href="https://koopticon.github.io/whyflow/playground.html"><strong>Try it in your browser</strong></a> ·
   <a href="#quickstart">Quickstart</a> ·
   <a href="#what-it-checks">What it checks</a> ·
   <a href="#how-it-compares">How it compares</a> ·
@@ -41,6 +42,9 @@ and asked if anyone would build one. This is one answer.
 <p align="center">
   <img alt="The workflow: generative model, estimand, estimator, test before you invest (diagram check, recovery test, sensitivity), then real data" src="https://raw.githubusercontent.com/koopticon/whyflow/main/docs/workflow.png" width="900">
 </p>
+
+**No install needed to try it:** the [playground](https://koopticon.github.io/whyflow/playground.html) runs
+whyflow in your browser. Edit the estimator, press Run, and the report updates.
 
 ## Install
 
