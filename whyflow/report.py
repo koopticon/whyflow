@@ -9,6 +9,7 @@ import pandas as pd
 from whyflow.adjustment import ROLE_TEXT
 from whyflow.charts import estimate_histogram, interval_strip, sensitivity_chart
 from whyflow.dag import DAG
+from whyflow.sim import Simulation
 
 KIND_LABELS = {
     "generative_model": "Generative model",
@@ -107,9 +108,14 @@ def _dag_mermaid(dag: DAG) -> str:
     for var in dag.variables.values():
         lines.append(f"    {var.name}")
         for cause, effect in var.causes.items():
-            lines.append(f"    {cause} -->|{effect}| {var.name}")
+            lines.append(f"    {cause} -->{_edge_label(effect)} {var.name}")
     lines += [f"    style {var.name} stroke-dasharray:5 4" for var in dag.variables.values() if not var.observed]
     return "\n".join(lines)
+
+
+def _edge_label(effect) -> str:
+    """An arrow's effect size as a Mermaid label, or nothing when it isn't a single number (simulations)."""
+    return f"|{effect}|" if effect is not None else ""
 
 
 ADJUSTMENT_NODE_STYLES = {
@@ -152,7 +158,7 @@ def _adjustment_mermaid(result: dict) -> str:
     for var in dag.variables.values():
         for cause, effect in var.causes.items():
             edge = frozenset((cause, var.name))
-            lines.append(f"    {cause} e{index}@-->|{effect}| {var.name}")
+            lines.append(f"    {cause} e{index}@-->{_edge_label(effect)} {var.name}")
             if edge in leaking:
                 lines.append(f"    e{index}@{{ animate: true }}")
                 red.append(str(index))
@@ -203,6 +209,13 @@ def _result(step) -> str:
     result = step.result
     if isinstance(result, DAG):
         return f"<pre class='mermaid'>{html.escape(_dag_mermaid(result))}</pre>"
+    if isinstance(result, Simulation):
+        hidden = [name for name, var in result.variables.items() if not var.observed]
+        note = f" Dashed: not measured ({', '.join(map(html.escape, hidden))})." if hidden else ""
+        return (
+            f"<p class='muted'>The causal diagram, read from the simulation code above: an arrow means that "
+            f"line used that variable.{note}</p><pre class='mermaid'>{html.escape(_dag_mermaid(result.structure))}</pre>"
+        )
     if isinstance(result, pd.DataFrame):
         columns = ", ".join(html.escape(str(column)) for column in result.columns)
         preview = result.head().to_html(index=False, border=0)
@@ -250,6 +263,10 @@ def _adjustment(result: dict) -> str:
     """The good-and-bad-controls check: verdict, the lit-up diagram, and what each variable is."""
     cause, outcome = html.escape(result["cause"]), html.escape(result["outcome"])
     chosen = ", ".join(map(html.escape, result["adjusts_for"])) or "nothing"
+    formula = (
+        f"<p class='adjusts'>Read from the estimator's formula: <code>{html.escape(result['formula'])}</code></p>"
+        if result.get("formula") else ""
+    )
     if result["passed"]:
         verdict = (
             f"<p class='verdict'>Adjusting for <strong>{chosen}</strong> gives the total effect of {cause} on "
@@ -282,7 +299,7 @@ def _adjustment(result: dict) -> str:
         if role not in ("cause", "outcome")
     )
     return (
-        f"{verdict}<pre class='mermaid'>{html.escape(_adjustment_mermaid(result))}</pre>"
+        f"{formula}{verdict}<pre class='mermaid'>{html.escape(_adjustment_mermaid(result))}</pre>"
         f"<div class='legend'>{legend}</div>"
         f"<h4>What each variable is, for this question</h4><table>{role_rows}</table>"
     )
@@ -302,7 +319,7 @@ def _sensitivity(name: str, result: dict) -> str:
         verdict = (
             f"<p class='verdict bad'>A hidden confounder with arrows of <strong>{tipping:g}</strong> into both "
             f"{cause} and {outcome} would be enough to break this: the estimate drifts to "
-            f"<strong>{row['mean_estimate']:.3g}</strong> (truth {result['true_value']:.3g}) and the ranges catch the truth "
+            f"<strong>{row['mean_estimate']:.3g}</strong> (truth {row.get('true_value', result['true_value']):.3g}) and the ranges catch the truth "
             f"only {row['coverage']:.0%} of the time. Ask yourself: could something that strong be missing from the diagram?</p>"
         )
     chart_id = f"sens-{name}"
@@ -319,7 +336,7 @@ def _sensitivity(name: str, result: dict) -> str:
     const r = rows[i];
     out.className = "readout " + (r.ok ? "ok" : "bad");
     out.innerHTML = `Hidden confounder of strength <strong>${{fmt(r.strength)}}</strong>: average estimate <strong>${{fmt(r.mean_estimate)}}</strong>`
-      + ` (typical range ${{fmt(r.mean_low)}} to ${{fmt(r.mean_high)}}). The ranges caught the true value ${{fmt(truth)}}`
+      + ` (typical range ${{fmt(r.mean_low)}} to ${{fmt(r.mean_high)}}). The ranges caught the true value ${{fmt(r.true_value ?? truth)}}`
       + ` in <strong>${{Math.round(r.coverage * 100)}}%</strong> of simulations.`;
     dots.forEach((d, j) => d.setAttribute("r", j === i ? 7 : 3.5));
   }}

@@ -2,6 +2,28 @@
 
 All notable changes to whyflow. The format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.3.0] - 2026-12-04
+
+The generative model can now be written as a simulation, the way Statistical Rethinking writes them, which
+removes the "straight lines only" limit.
+
+### Added
+
+- **`@wf.simulation`**: write the generative model as a function of `s` (`s.normal`, `s.bernoulli`,
+  `s.binomial`, `s.poisson`, `s.uniform`, `s.value`). whyflow reads the causal diagram from the code and finds
+  true effects by simulated experiments (cause on vs off, or moved up by one), so yes/no outcomes, counts,
+  curves and interactions all work with every check.
+- **Formula reading**: the diagram check reads the estimator's model formula (`"y ~ x + z"`) to see what it
+  adjusts for. `adjusts_for` is now optional, and a declaration that contradicts the formula fails the check.
+- **Book examples**: the plant fungus (ch. 6), graduate admissions (ch. 11) and Waffle House divorce (ch. 5,
+  real data), on the demo site and in the playground.
+- `inv_logit`, `logit` and `pick` helpers, and `Simulation` for type hints.
+
+### Changed
+
+- The sensitivity check judges each simulated world against its own true effect, which matters for curved
+  models where a hidden confounder changes the effect itself.
+
 ## [0.2.0] - 2026-12-04
 
 First release on PyPI: `pip install whyflow`.

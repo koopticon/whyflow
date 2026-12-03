@@ -6,16 +6,24 @@ from collections.abc import Callable
 import numpy as np
 
 from whyflow.dag import DAG
+from whyflow.sim import Simulation
 
 REQUIRED = ("estimate", "low", "high")
 DEFAULT_COVERAGE = 0.95  # what a regression's confidence interval aims for
 
 
 def true_value_of(dag: DAG, target: dict) -> float:
-    """The answer the estimator should find: the estimand's own value, or the diagram's total effect."""
+    """The answer the estimator should find: the estimand's own value, or the model's total effect.
+
+    For a simulation the estimand may also say how to compare: "contrast": (0, 1) or "shift": 1.
+    """
     value = target.get("true_value")
     if value is None:
-        value = dag.total_effect(target["cause"], target["outcome"])
+        if isinstance(dag, Simulation):
+            value = dag.total_effect(target["cause"], target["outcome"], contrast=target.get("contrast"),
+                                     shift=target.get("shift"))
+        else:
+            value = dag.total_effect(target["cause"], target["outcome"])
     return float(value)
 
 

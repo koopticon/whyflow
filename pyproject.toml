@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "whyflow"
-version = "0.2.0"
+version = "0.3.0"
 description = "Statistical workflows that carry their reasons, their code and their tests."
 readme = "README.md"
 requires-python = ">=3.11"

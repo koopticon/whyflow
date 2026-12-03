@@ -10,8 +10,10 @@ from typing import Any
 
 from whyflow.adjustment import check_adjustment
 from whyflow.checks import check_recovery
+from whyflow.formulas import read_adjustments
 from whyflow.report import render
 from whyflow.sensitivity import DEFAULT_STRENGTHS, check_sensitivity
+from whyflow.sim import Simulation, structure_of
 
 KINDS = ("generative_model", "estimand", "estimator", "test", "sensitivity", "data", "analysis")
 
@@ -92,6 +94,35 @@ class Workflow:
 
         return register
 
+    def simulation(self, why: str, name: str | None = None):
+        """Register a generative model written as a simulation function of `s` (see whyflow.sim).
+
+            @wf.simulation(why="Age makes children taller; both make them heavier.")
+            def generative_model(s):
+                age = s.normal("age", 6, 3)
+                height = s.normal("height", 75 + 5 * age, 8)
+                s.normal("weight", -10 + 0.1 * age + 0.25 * height, 1.5)
+
+        whyflow reads the causal diagram from the code and finds true effects by simulated experiments.
+        """
+
+        def register(func: Callable) -> Simulation:
+            step_name = name or func.__name__
+            model = Simulation(func)
+
+            def build():
+                return model
+
+            build.__name__ = step_name
+            self.step(kind="generative_model", why=why, needs=[])(build)
+            try:
+                self.steps[step_name].source = inspect.getsource(func)
+            except (OSError, TypeError):
+                pass
+            return model
+
+        return register
+
     def _needs_from_parameters(self, func: Callable) -> list[str]:
         """The steps a function uses, read from its parameter names (parameters with defaults are left alone)."""
         found = []
@@ -152,22 +183,40 @@ class Workflow:
                 raise ValueError(f"Define the '{step_name}' step before adding the adjustment check.")
             if self.steps[step_name].kind != kind:
                 raise ValueError(f"'{step_name}' is a {self.steps[step_name].kind} step, not a {kind} step.")
-        adjusts_for = self.steps[estimator].adjusts_for
-        if adjusts_for is None:
-            raise ValueError(
-                f"Tell whyflow what '{estimator}' adjusts for: @wf.step(kind=\"estimator\", ..., "
-                "adjusts_for=[\"height\"]). Use adjusts_for=[] if it adjusts for nothing."
-            )
+        estimator_step = self.steps[estimator]
 
         def adjustment(dag, target, fit):
-            return check_adjustment(dag, target["cause"], target["outcome"], adjusts_for)
+            structure = structure_of(dag)
+            cause, outcome = target["cause"], target["outcome"]
+            declared = estimator_step.adjusts_for
+            read = read_adjustments(estimator_step.code, structure.variables, cause, outcome)
+            if declared is None and read is None:
+                raise ValueError(
+                    f"whyflow can't tell what '{estimator}' adjusts for: there's no model formula like "
+                    f"\"{outcome} ~ {cause} + ...\" in its code. Say it directly: "
+                    f"@wf.step(kind=\"estimator\", ..., adjusts_for=[...]), or [] for nothing."
+                )
+            # What actually runs is the formula, so when there is one, that's what gets checked.
+            used = read[1] if read is not None else declared
+            result = check_adjustment(structure, cause, outcome, used)
+            if read is not None:
+                result["formula"] = read[0]
+            if declared is not None and read is not None and sorted(declared) != read[1]:
+                said = ", ".join(declared) or "nothing"
+                does = ", ".join(read[1]) or "nothing"
+                result["problems"].insert(0, (
+                    f"The estimator says it adjusts for {said}, but its formula \"{read[0]}\" adjusts for {does}. "
+                    "This check uses the formula, since that's what runs; fix whichever one is wrong."
+                ))
+                result["passed"] = False
+            return result
 
         adjustment.__name__ = name
         self.step(kind="test", why=why, needs=[model, estimand, estimator])(adjustment)
         self.steps[name].source = (
-            f"# The estimator says it adjusts for: {adjusts_for}\n"
-            "# whyflow checks that against the causal diagram from the generative model:\n"
-            "check_adjustment(dag, target[\"cause\"], target[\"outcome\"], adjusts_for)\n"
+            "# whyflow reads the estimator's model formula (or its adjusts_for=[...]) to see what it\n"
+            "# adjusts for, and checks that against the causal diagram from the generative model:\n"
+            "check_adjustment(diagram, target[\"cause\"], target[\"outcome\"], adjusts_for)\n"
         )
         return self.steps[name]
 
