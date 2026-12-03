@@ -52,7 +52,8 @@ def estimand(dag):
     return {"cause": "age", "outcome": "weight", "true_value": dag.total_effect("age", "weight")}
 
 
-@wf.step(kind="estimator", why="Weight on age only: height is a mediator, adjusting for it would hide part of the effect.")
+@wf.step(kind="estimator", adjusts_for=[],
+         why="Weight on age only: height is a mediator, adjusting for it would hide part of the effect.")
 def estimator():
     def fit(data):
         model = smf.ols("weight ~ age", data=data).fit()
@@ -62,21 +63,24 @@ def estimator():
     return fit
 
 
+wf.add_adjustment_check()  # read the causal diagram: is adjusting for nothing right for this question?
 wf.add_recovery_test()  # simulate 100 datasets from the model, check the estimator finds the true effect (1.3)
 
 wf.run()
 wf.report("report.html")  # open it in a browser
 ```
 
-Change the estimator to `weight ~ age + height` and run it again: the test fails, because adjusting for the
-mediator leaves only the direct effect (0.5). That's the mistake the workflow is there to catch.
+Change the estimator to `weight ~ age + height` with `adjusts_for=["height"]` and run it again. Both tests
+fail: the adjustment check says height is a mediator before any data is touched, and the recovery test shows
+the cost, an estimate of 0.5 instead of 1.3. That's the mistake the workflow is there to catch.
 
 ## What's in it
 
 | | |
 |---|---|
 | **Steps with reasons** | `@wf.step(kind=..., why=..., needs=[...])`. Kinds: `generative_model`, `estimand`, `estimator`, `test`, `data`, `analysis`. A step without a `why` is refused. |
-| **Simulation** | `DAG().add(name, causes={...}, noise=..., intercept=...)`, then `.simulate(n)` and `.total_effect(cause, outcome)`. |
+| **Simulation** | `DAG().add(name, causes={...}, noise=..., intercept=..., observed=...)`, then `.simulate(n)` and `.total_effect(cause, outcome)`. Variables with `observed=False` shape the data but are left out of it, like in real life. |
+| **Good and bad controls** | Estimators declare `adjusts_for=[...]`, and `wf.add_adjustment_check()` checks it against the causal diagram: mediators, colliders, things caused by the outcome, back doors left open. It suggests the smallest sets that work, and says so when an unmeasured variable means none does. In the report, the effect's paths are drawn green and bias leaking through open paths moves in red. |
 | **Recovery test** | `wf.add_recovery_test()` simulates 100 datasets where the truth is known and checks that the estimator's ranges catch it about as often as they promise (their coverage), with its average error. The report charts every simulation. |
 | **Test before you invest** | An `analysis` step whose estimator hasn't passed a test gets a warning, and a ⚠️ in the report. A warning, not a lock. |
 | **Bayesian estimators** | Fit with any library, then `summarize_samples(posterior)` returns the mean and an 89% interval. |
@@ -90,6 +94,9 @@ mediator leaves only the direct effect (0.5). That's the mistake the workflow is
 - [`examples/howell_children_pymc.py`](examples/howell_children_pymc.py): the same analysis with a Bayesian
   model in PyMC.
 - [`example.py`](example.py): the simulated version from the quickstart.
+- [`examples/haunted_dag.py`](examples/haunted_dag.py): a workflow that *should* fail, McElreath's "haunted
+  DAG". An unmeasured neighborhood effect confounds parents' and children's education, and no adjustment can
+  fix it. The adjustment check says so up front; the recovery test confirms it (1.8 instead of 1.0).
 
 The Howell data is downloaded from the [rethinking](https://github.com/rmcelreath/rethinking) repository when
 an example runs; it isn't included here.
@@ -98,7 +105,10 @@ an example runs; it isn't included here.
 
 - Simulation covers continuous variables with straight-line relationships.
 - The true value is the **total** effect of one variable on another.
-- You choose which variables to adjust for (and write down why); whyflow doesn't work out adjustment sets.
+- The adjustment check trusts what `adjusts_for` says; it can't read your model formula. The recovery test is
+  what catches an estimator that does something different from what it declares.
+- The adjustment check lists every path between cause and outcome, which is fine for diagrams of a few dozen
+  variables but slow for very large ones.
 - Every run re-runs every step.
 
 ## Related work

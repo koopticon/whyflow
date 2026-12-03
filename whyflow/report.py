@@ -5,6 +5,7 @@ import html
 import numpy as np
 import pandas as pd
 
+from whyflow.adjustment import ROLE_TEXT
 from whyflow.charts import estimate_histogram, interval_strip
 from whyflow.dag import DAG
 
@@ -48,9 +49,14 @@ PAGE = """<!DOCTYPE html>
   th { color: #6b7280; font-weight: 500; }
   .muted { color: #9ca3af; }
   .verdict { background: #f0fdf4; border-radius: 8px; padding: 0.6rem 0.8rem; }
-  .verdict.fail { background: #fef2f2; }
+  .verdict.bad { background: #fef2f2; }
   .chart { margin: 1rem 0; }
   .chart h4 { margin: 0 0 0.3rem; font-weight: 500; color: #4b5563; }
+  .verdict ul { margin: 0.4rem 0 0; padding-left: 1.2rem; }
+  .legend { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; font-size: 0.85rem; color: #4b5563; margin: 0.4rem 0 1rem; }
+  .legend span::before { content: ""; display: inline-block; width: 0.9rem; height: 0.9rem; border-radius: 3px;
+    margin-right: 0.35rem; vertical-align: -0.15rem; background: var(--swatch); border: 2px solid var(--edge); }
+  .adjusts { color: #4b5563; }
   .warn { background: #fef3c7; color: #92400e; border-radius: 8px; padding: 0.6rem 0.8rem; }
   .pass { background: #dcfce7; color: #166534; border-radius: 999px; padding: 0.1rem 0.6rem; margin-left: 0.4rem; }
   .fail { background: #fee2e2; color: #991b1b; border-radius: 999px; padding: 0.1rem 0.6rem; margin-left: 0.4rem; }
@@ -88,13 +94,77 @@ def _value(value) -> str:
 
 
 def _dag_mermaid(dag: DAG) -> str:
-    """The causal diagram as Mermaid text: each arrow labeled with its effect size."""
+    """The causal diagram as Mermaid text: each arrow labeled with its effect size. Unmeasured variables are dashed."""
     lines = ["graph LR"]
     for var in dag.variables.values():
         lines.append(f"    {var.name}")
         for cause, effect in var.causes.items():
             lines.append(f"    {cause} -->|{effect}| {var.name}")
+    lines += [f"    style {var.name} stroke-dasharray:5 4" for var in dag.variables.values() if not var.observed]
     return "\n".join(lines)
+
+
+ADJUSTMENT_NODE_STYLES = {
+    # class: (fill, border, text, legend label)
+    "focus": ("#1f2937", "#1f2937", "#ffffff", "cause and outcome"),
+    "good": ("#dcfce7", "#16a34a", "#14532d", "adjusted for: right"),
+    "bad": ("#fee2e2", "#dc2626", "#7f1d1d", "adjusted for: wrong"),
+    "suggest": ("#ffffff", "#16a34a", "#14532d", "adjust for this instead"),
+    "plain": ("#f3f4f6", "#9ca3af", "#374151", "other variables"),
+}
+
+
+def _edges(path: list[str]) -> set[frozenset]:
+    return {frozenset(pair) for pair in zip(path, path[1:], strict=False)}
+
+
+def _adjustment_mermaid(result: dict) -> str:
+    """The causal diagram, lit up: the effect's paths in green, open bias paths flowing in red."""
+    dag = result["dag"]
+    adjusted, bad = set(result["adjusts_for"]), set(result["bad_adjustments"])
+    suggestion = set(result["suggested_sets"][0]) if result["suggested_sets"] and not result["passed"] else set()
+    causal = set().union(*map(_edges, result["causal_paths"])) if result["causal_paths"] else set()
+    leaking = set().union(*map(_edges, result["open_paths"])) if result["open_paths"] else set()
+
+    lines, red, green = ["graph LR"], [], []
+    for var in dag.variables.values():
+        if var.name in (result["cause"], result["outcome"]):
+            kind = "focus"
+        elif var.name in bad:
+            kind = "bad"
+        elif var.name in adjusted:
+            kind = "good"
+        elif var.name in suggestion:
+            kind = "suggest"
+        else:
+            kind = "plain"
+        label = f"{var.name}<br/><small>adjusted</small>" if var.name in adjusted else var.name
+        lines.append(f'    {var.name}["{label}"]:::{kind}')
+    index = 0
+    for var in dag.variables.values():
+        for cause, effect in var.causes.items():
+            edge = frozenset((cause, var.name))
+            lines.append(f"    {cause} e{index}@-->|{effect}| {var.name}")
+            if edge in leaking:
+                lines.append(f"    e{index}@{{ animate: true }}")
+                red.append(str(index))
+            elif edge in causal:
+                green.append(str(index))
+            index += 1
+    if red:
+        lines.append(f"    linkStyle {','.join(red)} stroke:#dc2626,stroke-width:3px")
+    if green:
+        lines.append(f"    linkStyle {','.join(green)} stroke:#16a34a,stroke-width:3px")
+    for kind, (fill, border, text, _) in ADJUSTMENT_NODE_STYLES.items():
+        width = "3px" if kind in ("good", "bad", "suggest") else "1px"
+        lines.append(f"    classDef {kind} fill:{fill},stroke:{border},color:{text},stroke-width:{width}")
+    lines.append("    classDef suggest stroke-dasharray:6 3")
+    lines += [f"    style {var.name} stroke-dasharray:5 4" for var in dag.variables.values() if not var.observed]
+    return "\n".join(lines)
+
+
+def _sets_text(sets: list[list[str]]) -> str:
+    return " or ".join("<strong>" + (", ".join(map(html.escape, s)) or "nothing") + "</strong>" for s in sets)
 
 
 def _passed(step) -> bool | None:
@@ -131,6 +201,8 @@ def _result(step) -> str:
         return f"<p>{len(result)} rows. Columns: {columns}</p>{preview}"
     if callable(result):
         return "<p class='muted'>A function, used by later steps.</p>"
+    if isinstance(result, dict) and "roles" in result and "dag" in result:
+        return _adjustment(result)
     if isinstance(result, dict) and "estimates" in result:
         return _repeated_recovery(result)
     if isinstance(result, dict):
@@ -149,7 +221,7 @@ def _repeated_recovery(result: dict) -> str:
     """A many-simulation recovery test: the verdict in words, the numbers, and two charts."""
     caught = round(result["coverage"] * result["repeats"])
     verdict = (
-        f"<p class='verdict{'' if result['passed'] else ' fail'}'>In <strong>{result['repeats']}</strong> simulations, the estimator's range caught the "
+        f"<p class='verdict{'' if result['passed'] else ' bad'}'>In <strong>{result['repeats']}</strong> simulations, the estimator's range caught the "
         f"true value <strong>{caught}</strong> times ({result['coverage']:.0%}). It promises "
         f"{result['expected_coverage']:.0%}; anything above {result['lowest_acceptable_coverage']:.0%} is within "
         f"the luck of {result['repeats']} tries. On average it was off by <strong>{result['bias']:+.3g}</strong>.</p>"
@@ -164,11 +236,55 @@ def _repeated_recovery(result: dict) -> str:
     )
 
 
+def _adjustment(result: dict) -> str:
+    """The good-and-bad-controls check: verdict, the lit-up diagram, and what each variable is."""
+    cause, outcome = html.escape(result["cause"]), html.escape(result["outcome"])
+    chosen = ", ".join(map(html.escape, result["adjusts_for"])) or "nothing"
+    if result["passed"]:
+        verdict = (
+            f"<p class='verdict'>Adjusting for <strong>{chosen}</strong> gives the total effect of {cause} on "
+            f"{outcome} without bias, if the causal diagram is right.</p>"
+        )
+    else:
+        problems = "".join(f"<li>{html.escape(problem)}</li>" for problem in result["problems"])
+        if result["suggested_sets"]:
+            fix = f"Adjust for {_sets_text(result['suggested_sets'])} instead."
+        else:
+            fix = (
+                "No set of measured variables removes this bias: something unmeasured is in the way. "
+                "You'd need to measure it, use a different design, or check how big the bias could be."
+            )
+        verdict = (
+            f"<div class='verdict bad'><p>Adjusting for <strong>{chosen}</strong> gives a biased answer:</p>"
+            f"<ul>{problems}</ul><p>{fix}</p></div>"
+        )
+    legend = "".join(
+        f"<span style='--swatch:{fill};--edge:{border}'>{label}</span>"
+        for fill, border, _, label in ADJUSTMENT_NODE_STYLES.values()
+    )
+    legend += (
+        "<span style='--swatch:#16a34a;--edge:#16a34a'>the effect you want</span>"
+        "<span style='--swatch:#dc2626;--edge:#dc2626'>bias leaking in (moving)</span>"
+    )
+    role_rows = "".join(
+        f"<tr><th>{html.escape(name)}</th><td>{html.escape(ROLE_TEXT[role])}</td></tr>"
+        for name, role in result["roles"].items()
+        if role not in ("cause", "outcome")
+    )
+    return (
+        f"{verdict}<pre class='mermaid'>{html.escape(_adjustment_mermaid(result))}</pre>"
+        f"<div class='legend'>{legend}</div>"
+        f"<h4>What each variable is, for this question</h4><table>{role_rows}</table>"
+    )
+
+
 def _card(step) -> str:
     badge = {True: "<span class='pass'>passed</span>", False: "<span class='fail'>failed</span>", None: ""}[
         _passed(step)
     ]
     notes = "".join(f"<p class='warn'>⚠️ {html.escape(warning)}</p>" for warning in step.warnings)
+    if step.adjusts_for is not None:
+        notes += f"<p class='adjusts'><strong>Adjusts for:</strong> {html.escape(', '.join(step.adjusts_for) or 'nothing')}</p>"
     return f"""
 <section class="card" id="{step.name}" style="border-left-color:{KIND_COLORS[step.kind]}">
   <div class="kind">{KIND_LABELS[step.kind]}{badge}</div>
@@ -187,4 +303,4 @@ def render(workflow) -> str:
         PAGE.replace("__TITLE__", html.escape(workflow.title))
         .replace("__DIAGRAM__", html.escape(_workflow_mermaid(workflow)))
         .replace("__CARDS__", "".join(_card(step) for step in workflow.steps.values()))
-    )
+    )

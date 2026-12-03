@@ -48,3 +48,10 @@ def test_step_keeps_its_own_code():
         return 1
 
     assert "def my_step" in wf.steps["my_step"].code
+
+
+def test_report_survives_a_step_whose_code_cannot_be_read():
+    wf = Workflow("Interactive")
+    wf.step(kind="data", why="Typed at a prompt.")(eval("lambda: 1"))
+    wf.steps["<lambda>"].func = eval("lambda: 1")
+    assert "isn't available" in wf.steps["<lambda>"].code

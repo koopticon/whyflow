@@ -22,7 +22,7 @@ def estimand(dag):
     return {"cause": "age", "outcome": "weight", "true_value": dag.total_effect("age", "weight")}
 
 
-@wf.step(kind="estimator",
+@wf.step(kind="estimator", adjusts_for=[],
          why="Regress weight on age only: height is a mediator, so adjusting for it "
              "would remove the part of age's effect that goes through height.")
 def estimator():
@@ -33,7 +33,10 @@ def estimator():
     return fit
 
 
-# The ready-made test: simulate from the generative model 100 times and check the estimator finds 1.3.
+# Ready-made test 1: does the causal diagram agree that adjusting for nothing is right?
+wf.add_adjustment_check()
+
+# Ready-made test 2: simulate from the generative model 100 times and check the estimator finds 1.3.
 wf.add_recovery_test()
 
 results = wf.run()
