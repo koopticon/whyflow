@@ -47,9 +47,10 @@ def estimator():
 wf.add_adjustment_check()
 wf.add_recovery_test(repeats=50)
 
-results = wf.run()
-print("adjustment check passed:", results["adjustment_check"]["passed"])
-for problem in results["adjustment_check"]["problems"]:
-    print("  -", problem)
-print(f"recovery: true effect 1.0, average estimate {results['recovery_test']['mean_estimate']:.2f}")
-wf.report("haunted_report.html")
+if __name__ == "__main__":
+    results = wf.run()
+    print("adjustment check passed:", results["adjustment_check"]["passed"])
+    for problem in results["adjustment_check"]["problems"]:
+        print("  -", problem)
+    print(f"recovery: true effect 1.0, average estimate {results['recovery_test']['mean_estimate']:.2f}")
+    wf.report("haunted_report.html")

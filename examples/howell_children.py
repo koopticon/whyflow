@@ -42,6 +42,7 @@ def estimand(dag):
 
 @wf.step(
     kind="estimator",
+    adjusts_for=[],
     why="Regress weight on age only. Height is a mediator: adjusting for it would remove the part of "
     "age's effect that works through height, leaving only the direct effect.",
 )
@@ -54,6 +55,7 @@ def estimator():
     return fit
 
 
+wf.add_adjustment_check()
 wf.add_recovery_test()
 
 
