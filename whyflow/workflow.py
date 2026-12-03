@@ -3,7 +3,10 @@
 import inspect
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
+
+from whyflow.report import render
 
 KINDS = ("generative_model", "estimand", "estimator", "test", "analysis")
 
@@ -54,3 +57,9 @@ class Workflow:
             step.done = True
             print(f"done  {step.kind:17} {step.name}")
         return {name: step.result for name, step in self.steps.items()}
+
+    def report(self, path: str = "report.html") -> str:
+        """Write the workflow as one HTML page: diagram, reasons, code and results."""
+        Path(path).write_text(render(self), encoding="utf-8")
+        print(f"Report written to {path}")
+        return path

@@ -30,7 +30,7 @@ def estimator():
     def fit(data):
         model = smf.ols("weight ~ age", data=data).fit()
         low, high = model.conf_int().loc["age"]
-        return {"estimate": model.params["age"], "low": low, "high": high}
+        return {"estimate": float(model.params["age"]), "low": float(low), "high": float(high)}
     return fit
 
 
@@ -40,9 +40,10 @@ def estimator():
 def recovery_test(dag, target, fit):
     result = fit(dag.simulate(n=5000))
     result["true_value"] = target["true_value"]
-    result["passed"] = result["low"] <= target["true_value"] <= result["high"]
+    result["passed"] = bool(result["low"] <= target["true_value"] <= result["high"])
     return result
 
 
 results = wf.run()
 print(results["recovery_test"])
+wf.report("report.html")
