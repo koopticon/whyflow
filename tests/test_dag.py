@@ -42,3 +42,10 @@ def test_simulated_data_follows_the_diagram():
 def test_causes_must_be_added_first():
     with pytest.raises(ValueError, match="before"):
         DAG().add("height", causes={"age": 2.0})
+
+def test_intercepts_set_typical_values_but_not_effects():
+    dag = DAG().add("age", intercept=6, noise=3.5).add("weight", causes={"age": 1.3}, intercept=-10)
+    data = dag.simulate(n=20000)
+    assert data["age"].mean() == pytest.approx(6, abs=0.1)
+    assert dag.total_effect("age", "weight") == pytest.approx(1.3)
+    assert np.polyfit(data["age"], data["weight"], 1)[0] == pytest.approx(1.3, abs=0.05)

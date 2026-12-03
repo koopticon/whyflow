@@ -3,6 +3,7 @@
 import html
 
 import numpy as np
+import pandas as pd
 
 from whyflow.dag import DAG
 
@@ -11,6 +12,7 @@ KIND_LABELS = {
     "estimand": "Estimand",
     "estimator": "Estimator",
     "test": "Test on simulated data",
+    "data": "Data",
     "analysis": "Real-data analysis",
 }
 KIND_COLORS = {
@@ -18,6 +20,7 @@ KIND_COLORS = {
     "estimand": "#0ea5e9",
     "estimator": "#f59e0b",
     "test": "#22c55e",
+    "data": "#64748b",
     "analysis": "#ef4444",
 }
 
@@ -117,6 +120,10 @@ def _result(step) -> str:
     result = step.result
     if isinstance(result, DAG):
         return f"<pre class='mermaid'>{html.escape(_dag_mermaid(result))}</pre>"
+    if isinstance(result, pd.DataFrame):
+        columns = ", ".join(html.escape(str(column)) for column in result.columns)
+        preview = result.head().to_html(index=False, border=0)
+        return f"<p>{len(result)} rows. Columns: {columns}</p>{preview}"
     if callable(result):
         return "<p class='muted'>A function, used by later steps.</p>"
     if isinstance(result, dict):

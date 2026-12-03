@@ -10,7 +10,7 @@ from typing import Any
 from whyflow.checks import check_recovery
 from whyflow.report import render
 
-KINDS = ("generative_model", "estimand", "estimator", "test", "analysis")
+KINDS = ("generative_model", "estimand", "estimator", "test", "data", "analysis")
 
 RECOVERY_WHY = (
     "Before touching real data: simulate data from the generative model, where the true answer is known, "
