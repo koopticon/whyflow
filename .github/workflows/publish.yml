@@ -1,0 +1,25 @@
+name: publish
+
+# Runs when you publish a GitHub Release: builds whyflow and uploads it to PyPI.
+# Uses Trusted Publishing, so no passwords or tokens are stored anywhere.
+on:
+  release:
+    types: [published]
+
+jobs:
+  pypi:
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/whyflow
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install build
+      - run: python -m build
+      - uses: pypa/gh-action-pypi-publish@release/v1

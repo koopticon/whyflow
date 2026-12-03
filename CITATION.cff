@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If whyflow helps your work, please cite it as below."
+title: "whyflow: statistical workflows that carry their reasons, code and tests"
+abstract: >-
+  A Python tool for the statistical workflow taught in Statistical Rethinking: every step carries its code and
+  the reason it exists, estimators are checked against the causal diagram, on simulated data and for
+  sensitivity to unmeasured confounding, and the analysis becomes one shareable report.
+authors:
+  - family-names: Konialee
+    given-names: Jawad
+version: 0.2.0
+date-released: 2026-12-04
+license: MIT
+repository-code: "https://github.com/koopticon/whyflow"
+url: "https://koopticon.github.io/whyflow/"
+keywords:
+  - statistics
+  - causal inference
+  - bayesian
+  - workflow
+  - simulation
+  - statistical rethinking
