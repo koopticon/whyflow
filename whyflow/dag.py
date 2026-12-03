@@ -80,6 +80,23 @@ class DAG:
         walk([start])
         return found
 
+    def with_hidden_confounder(self, cause: str, outcome: str, strength: float, name: str = "U") -> "DAG":
+        """A copy of this diagram with one extra unmeasured variable that pushes both cause and outcome.
+
+        `strength` is the size of both of its arrows, in the same units as the diagram's other arrows
+        (the hidden variable itself has a spread of 1). The true effect of cause on outcome doesn't change:
+        only how hard it is to see.
+        """
+        while name in self.variables:
+            name += "_"
+        copy = DAG().add(name, observed=False)
+        for var in self.variables.values():
+            causes = dict(var.causes)
+            if var.name in (cause, outcome):
+                causes[name] = strength
+            copy.add(var.name, causes, var.noise, var.intercept, var.observed)
+        return copy
+
     def simulate(self, n: int = 1000, seed: int = 0, include_unobserved: bool = False) -> pd.DataFrame:
         """Fake data where we know exactly how every variable was made.
 

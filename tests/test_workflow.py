@@ -62,3 +62,39 @@ def test_package_exposes_its_version_and_main_checks():
 
     assert whyflow.__version__
     assert callable(whyflow.check_adjustment)
+
+
+def test_needs_come_from_parameter_names():
+    wf = Workflow("Auto")
+
+    @wf.step(kind="data", why="Numbers.")
+    def numbers():
+        return [1, 2, 3]
+
+    @wf.step(kind="analysis", why="Their sum.")
+    def total(numbers, scale=1):  # a parameter with a default isn't a step
+        return sum(numbers) * scale
+
+    assert wf.steps["total"].needs == ["numbers"]
+    assert wf.run()["total"] == 6
+
+
+def test_a_parameter_that_matches_no_step_is_explained():
+    wf = Workflow("Typo")
+    with pytest.raises(ValueError, match="no step above has that name"):
+        @wf.step(kind="analysis", why="Oops.")
+        def total(numbrs):
+            return numbrs
+
+
+def test_jupyter_shows_the_report_in_a_frame():
+    wf = Workflow("Notebook")
+
+    @wf.step(kind="data", why="Numbers.")
+    def numbers():
+        return [1, 2, 3]
+
+    wf.run()
+    shown = wf._repr_html_()
+    assert shown.startswith("<iframe srcdoc=")
+    assert "Notebook" in shown

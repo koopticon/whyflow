@@ -1,5 +1,6 @@
 """A workflow where every step carries its code and the reason it exists."""
 
+import html
 import inspect
 import warnings
 from collections.abc import Callable
@@ -10,12 +11,18 @@ from typing import Any
 from whyflow.adjustment import check_adjustment
 from whyflow.checks import check_recovery
 from whyflow.report import render
+from whyflow.sensitivity import DEFAULT_STRENGTHS, check_sensitivity
 
-KINDS = ("generative_model", "estimand", "estimator", "test", "data", "analysis")
+KINDS = ("generative_model", "estimand", "estimator", "test", "sensitivity", "data", "analysis")
 
 RECOVERY_WHY = (
     "Before touching real data: simulate data from the generative model many times, where the true answer is "
     "known, and check that the estimator finds it, and that its ranges catch it as often as they promise."
+)
+
+SENSITIVITY_WHY = (
+    "The diagram can only include the confounders we thought of. This asks how strong a confounder nobody "
+    "measured would have to be before the estimator stops finding the truth."
 )
 
 ADJUSTMENT_WHY = (
@@ -62,6 +69,10 @@ class Workflow:
     def step(self, kind: str, why: str, needs: list[str] | None = None, adjusts_for: list[str] | None = None):
         """Register a function as a workflow step. Every step must say why it exists.
 
+        A step gets the results of earlier steps through its parameters: name a parameter after a step
+        (def estimand(generative_model): ...) and it receives that step's result. Or list them in needs=[...]
+        and name the parameters whatever you like.
+
         Estimators can say which variables they adjust for (adjusts_for=["age"], or [] for none), so
         add_adjustment_check() can check that choice against the causal diagram.
         """
@@ -69,17 +80,32 @@ class Workflow:
             raise ValueError(f"kind must be one of {KINDS}, not '{kind}'")
         if not why.strip():
             raise ValueError("Every step needs a 'why': the reason it's part of the analysis.")
-        needs = needs or []
 
         def register(func: Callable) -> Callable:
-            for need in needs:
+            used = list(needs) if needs is not None else self._needs_from_parameters(func)
+            for need in used:
                 if need not in self.steps:
                     raise ValueError(f"'{func.__name__}' needs '{need}', which isn't defined above it.")
             declared = list(adjusts_for) if adjusts_for is not None else None
-            self.steps[func.__name__] = Step(func.__name__, kind, why, func, needs, adjusts_for=declared)
+            self.steps[func.__name__] = Step(func.__name__, kind, why, func, used, adjusts_for=declared)
             return func
 
         return register
+
+    def _needs_from_parameters(self, func: Callable) -> list[str]:
+        """The steps a function uses, read from its parameter names (parameters with defaults are left alone)."""
+        found = []
+        for parameter in inspect.signature(func).parameters.values():
+            if parameter.default is not inspect.Parameter.empty:
+                continue
+            if parameter.name not in self.steps:
+                known = ", ".join(self.steps) or "none yet"
+                raise ValueError(
+                    f"'{func.__name__}' has a parameter '{parameter.name}', but no step above has that name "
+                    f"(steps so far: {known}). Name the parameter after a step, or list the steps in needs=[...]."
+                )
+            found.append(parameter.name)
+        return found
 
     def add_recovery_test(
         self,
@@ -145,6 +171,33 @@ class Workflow:
         )
         return self.steps[name]
 
+    def add_sensitivity_check(
+        self,
+        name: str = "sensitivity_check",
+        model: str = "generative_model",
+        estimand: str = "estimand",
+        estimator: str = "estimator",
+        strengths: tuple[float, ...] = DEFAULT_STRENGTHS,
+        n: int = 1000,
+        repeats: int = 30,
+        seed: int = 0,
+        why: str = SENSITIVITY_WHY,
+    ) -> Step:
+        """Add a ready-made sensitivity step: rerun the estimator with a hidden confounder of growing strength."""
+        for step_name, kind in ((model, "generative_model"), (estimand, "estimand"), (estimator, "estimator")):
+            if step_name not in self.steps:
+                raise ValueError(f"Define the '{step_name}' step before adding the sensitivity check.")
+            if self.steps[step_name].kind != kind:
+                raise ValueError(f"'{step_name}' is a {self.steps[step_name].kind} step, not a {kind} step.")
+
+        def sensitivity(dag, target, fit):
+            return check_sensitivity(dag, target, fit, strengths=strengths, n=n, repeats=repeats, seed=seed)
+
+        sensitivity.__name__ = name
+        self.step(kind="sensitivity", why=why, needs=[model, estimand, estimator])(sensitivity)
+        self.steps[name].source = inspect.getsource(check_sensitivity)
+        return self.steps[name]
+
     def _untested_estimators(self, step: Step) -> list[str]:
         """The estimators this step uses that haven't passed a test on simulated data."""
         estimators = [need for need in step.needs if self.steps[need].kind == "estimator"]
@@ -171,6 +224,14 @@ class Workflow:
             step.done = True
             print(f"done  {step.kind:17} {step.name}")
         return {name: step.result for name, step in self.steps.items()}
+
+    def _repr_html_(self) -> str:
+        """Show the report inside a Jupyter notebook: just put `wf` at the end of a cell."""
+        page = html.escape(render(self), quote=True)
+        return (
+            f'<iframe srcdoc="{page}" style="width:100%;height:900px;border:1px solid #e5e7eb;'
+            'border-radius:8px" sandbox="allow-scripts allow-same-origin"></iframe>'
+        )
 
     def report(self, path: str = "report.html") -> str:
         """Write the workflow as one HTML page: diagram, reasons, code and results."""

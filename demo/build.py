@@ -71,12 +71,16 @@ def run_example(demo: dict) -> dict:
         (SITE / f"{demo['slug']}.html").write_text(page, encoding="utf-8")
 
     wf = names["wf"]
-    tests = {name: step.result for name, step in wf.steps.items() if step.kind == "test" and step.done}
+    tests = {name: step.result for name, step in wf.steps.items() if step.kind in ("test", "sensitivity") and step.done}
     adjustment = next((r for r in tests.values() if isinstance(r, dict) and "roles" in r), None)
     return {**demo, "tests": tests, "adjustment": adjustment}
 
 
 def badge(name: str, result: dict) -> str:
+    if "sweep" in result:
+        tipping = result["tipping_point"]
+        text = f"hidden confounder breaks it at {tipping:g}" if tipping is not None else "survives every hidden confounder tried"
+        return f"<span class='badge info'>{text}</span>"
     ok = bool(result.get("passed"))
     label = "diagram check" if "roles" in result else "recovery test"
     detail = ""
@@ -143,6 +147,7 @@ PAGE = """<!DOCTYPE html>
   .badge { font-size: 0.8rem; border-radius: 999px; padding: 0.2rem 0.65rem; }
   .badge.ok { background: #dcfce7; color: #166534; }
   .badge.no { background: #fee2e2; color: #991b1b; }
+  .badge.info { background: #ccfbf1; color: #115e59; }
   .open { margin-top: auto; font-weight: 600; color: var(--ink); }
   .key { display: flex; flex-wrap: wrap; gap: 0.4rem 1.4rem; font-size: 0.9rem; color: #4b5563; margin: -0.8rem 0 1.4rem; }
   .key i { display: inline-block; width: 1.4rem; height: 0; border-top: 3px solid; vertical-align: middle; margin-right: 0.4rem; }

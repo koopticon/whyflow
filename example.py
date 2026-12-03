@@ -16,10 +16,11 @@ def generative_model():
     )
 
 
-@wf.step(kind="estimand", needs=["generative_model"],
+# Naming the parameter after a step hands this step that step's result.
+@wf.step(kind="estimand",
          why="We want the TOTAL effect of age, including the part that works through height.")
-def estimand(dag):
-    return {"cause": "age", "outcome": "weight", "true_value": dag.total_effect("age", "weight")}
+def estimand(generative_model):
+    return {"cause": "age", "outcome": "weight", "true_value": generative_model.total_effect("age", "weight")}
 
 
 @wf.step(kind="estimator", adjusts_for=[],
@@ -38,6 +39,9 @@ wf.add_adjustment_check()
 
 # Ready-made test 2: simulate from the generative model 100 times and check the estimator finds 1.3.
 wf.add_recovery_test()
+
+# How strong would a confounder nobody measured have to be to break this?
+wf.add_sensitivity_check()
 
 results = wf.run()
 test = results["recovery_test"]
