@@ -1,7 +1,6 @@
 import statsmodels.formula.api as smf
 
-from whyflow.dag import DAG
-from whyflow.workflow import Workflow
+from whyflow import DAG, Workflow
 
 wf = Workflow("Total effect of age on weight in children")
 
@@ -30,19 +29,12 @@ def estimator():
     def fit(data):
         model = smf.ols("weight ~ age", data=data).fit()
         low, high = model.conf_int().loc["age"]
-        return {"estimate": float(model.params["age"]), "low": float(low), "high": float(high)}
+        return {"estimate": model.params["age"], "low": low, "high": high}
     return fit
 
 
-@wf.step(kind="test", needs=["generative_model", "estimand", "estimator"],
-         why="Before touching real data: simulate data where we know the answer, "
-             "and check the estimator gets it back.")
-def recovery_test(dag, target, fit):
-    result = fit(dag.simulate(n=5000))
-    result["true_value"] = target["true_value"]
-    result["passed"] = bool(result["low"] <= target["true_value"] <= result["high"])
-    return result
-
+# The ready-made test: simulate from the generative model and check the estimator gets 1.3 back.
+wf.add_recovery_test()
 
 results = wf.run()
 print(results["recovery_test"])
