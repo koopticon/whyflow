@@ -55,3 +55,10 @@ def test_report_survives_a_step_whose_code_cannot_be_read():
     wf.step(kind="data", why="Typed at a prompt.")(eval("lambda: 1"))
     wf.steps["<lambda>"].func = eval("lambda: 1")
     assert "isn't available" in wf.steps["<lambda>"].code
+
+
+def test_package_exposes_its_version_and_main_checks():
+    import whyflow
+
+    assert whyflow.__version__
+    assert callable(whyflow.check_adjustment)
