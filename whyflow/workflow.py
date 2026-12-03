@@ -13,8 +13,8 @@ from whyflow.report import render
 KINDS = ("generative_model", "estimand", "estimator", "test", "data", "analysis")
 
 RECOVERY_WHY = (
-    "Before touching real data: simulate data from the generative model, where the true answer is known, "
-    "and check that the estimator gets it back."
+    "Before touching real data: simulate data from the generative model many times, where the true answer is "
+    "known, and check that the estimator finds it, and that its ranges catch it as often as they promise."
 )
 
 
@@ -69,17 +69,25 @@ class Workflow:
         model: str = "generative_model",
         estimand: str = "estimand",
         estimator: str = "estimator",
-        n: int = 5000,
+        n: int = 1000,
         seed: int = 0,
+        repeats: int = 100,
+        expected_coverage: float | None = None,
         why: str = RECOVERY_WHY,
     ) -> Step:
-        """Add a ready-made test step: simulate from the model and check the estimator recovers the truth."""
+        """Add a ready-made test step: simulate from the model many times and check the estimator finds the truth.
+
+        With the default 100 repeats, it checks that the estimator's ranges catch the true value about as often
+        as they promise. repeats=1 is the quick version: one simulation, one yes/no.
+        """
         for step_name, kind in ((model, "generative_model"), (estimand, "estimand"), (estimator, "estimator")):
             if step_name in self.steps and self.steps[step_name].kind != kind:
                 raise ValueError(f"'{step_name}' is a {self.steps[step_name].kind} step, not a {kind} step.")
 
         def recovery(dag, target, fit):
-            return check_recovery(dag, target, fit, n=n, seed=seed)
+            return check_recovery(
+                dag, target, fit, n=n, seed=seed, repeats=repeats, expected_coverage=expected_coverage
+            )
 
         recovery.__name__ = name
         self.step(kind="test", why=why, needs=[model, estimand, estimator])(recovery)

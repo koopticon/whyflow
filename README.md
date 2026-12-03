@@ -62,7 +62,7 @@ def estimator():
     return fit
 
 
-wf.add_recovery_test()  # simulate from the model, check the estimator gets the true effect (1.3) back
+wf.add_recovery_test()  # simulate 100 datasets from the model, check the estimator finds the true effect (1.3)
 
 wf.run()
 wf.report("report.html")  # open it in a browser
@@ -77,7 +77,7 @@ mediator leaves only the direct effect (0.5). That's the mistake the workflow is
 |---|---|
 | **Steps with reasons** | `@wf.step(kind=..., why=..., needs=[...])`. Kinds: `generative_model`, `estimand`, `estimator`, `test`, `data`, `analysis`. A step without a `why` is refused. |
 | **Simulation** | `DAG().add(name, causes={...}, noise=..., intercept=...)`, then `.simulate(n)` and `.total_effect(cause, outcome)`. |
-| **Recovery test** | `wf.add_recovery_test()` simulates data where the truth is known and checks that it falls inside the estimator's range. |
+| **Recovery test** | `wf.add_recovery_test()` simulates 100 datasets where the truth is known and checks that the estimator's ranges catch it about as often as they promise (their coverage), with its average error. The report charts every simulation. |
 | **Test before you invest** | An `analysis` step whose estimator hasn't passed a test gets a warning, and a ⚠️ in the report. A warning, not a lock. |
 | **Bayesian estimators** | Fit with any library, then `summarize_samples(posterior)` returns the mean and an 89% interval. |
 | **The report** | `wf.report("report.html")`: the workflow diagram, your causal diagram, and each step's reason, code and result. |

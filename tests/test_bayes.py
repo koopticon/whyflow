@@ -44,3 +44,15 @@ def test_a_sample_based_estimator_works_in_the_recovery_check():
     result = check_recovery(dag, {"cause": "age", "outcome": "weight"}, fit, n=2000)
     assert result["passed"]
     assert result["interval"] == "89% posterior interval"
+
+
+def test_repeated_check_expects_the_interval_it_was_given():
+    dag = DAG().add("x").add("y", causes={"x": 1.0})
+
+    def fit(data):
+        resamples = (data.sample(len(data), replace=True) for _ in range(60))
+        slopes = [np.polyfit(rows["x"], rows["y"], 1)[0] for rows in resamples]
+        return summarize_samples(slopes)
+
+    result = check_recovery(dag, {"cause": "x", "outcome": "y"}, fit, n=300, repeats=30)
+    assert result["expected_coverage"] == 0.89

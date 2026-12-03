@@ -59,8 +59,8 @@ def estimator():
     return fit
 
 
-# Fewer simulated rows than the default: sampling is slower than a regression.
-wf.add_recovery_test(n=1000)
+# Fewer simulations than the default 100: each one runs the sampler, which is slower than a regression.
+wf.add_recovery_test(n=500, repeats=20)
 
 
 @wf.step(
