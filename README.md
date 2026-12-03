@@ -1,5 +1,7 @@
 # whyflow
 
+![tests](https://github.com/koopticon/whyflow/actions/workflows/tests.yml/badge.svg)
+
 Python workflows where every step carries its **code** and the **reason it exists**.
 
 Inspired by Richard McElreath's *Statistical Rethinking*: describe your causal model, say what you
