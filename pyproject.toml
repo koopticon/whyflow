@@ -13,6 +13,7 @@ authors = [{ name = "Jawad Konialee" }]
 dependencies = ["numpy", "pandas"]
 
 [project.optional-dependencies]
+bayes = ["pymc"]
 dev = ["pytest", "ruff", "statsmodels"]
 
 [tool.ruff]
