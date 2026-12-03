@@ -1,0 +1,4 @@
+# Keep line endings as LF in the repository and in every checkout, Windows included.
+# (Mixed Windows/Unix endings once broke the settings file and turned CI red.)
+* text=auto eol=lf
+*.png binary

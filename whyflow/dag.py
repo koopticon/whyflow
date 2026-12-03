@@ -102,4 +102,4 @@ class DAG:
         return sum(
             effect * self.total_effect(cause, parent)
             for parent, effect in self.variables[outcome].causes.items()
-        )
+        )
