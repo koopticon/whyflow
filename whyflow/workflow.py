@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from whyflow.adjustment import check_adjustment
 from whyflow.checks import check_recovery
 from whyflow.report import render
 
@@ -15,6 +16,12 @@ KINDS = ("generative_model", "estimand", "estimator", "test", "data", "analysis"
 RECOVERY_WHY = (
     "Before touching real data: simulate data from the generative model many times, where the true answer is "
     "known, and check that the estimator finds it, and that its ranges catch it as often as they promise."
+)
+
+ADJUSTMENT_WHY = (
+    "Before running anything: use the causal diagram to check that the estimator adjusts for the right "
+    "variables. Adjusting for a mediator or a collider, or missing a confounder, biases the answer no matter "
+    "how much data you have."
 )
 
 
@@ -29,11 +36,17 @@ class Step:
     done: bool = False
     source: str | None = None  # code to show instead of func's own (for built-in steps)
     warnings: list[str] = field(default_factory=list)
+    adjusts_for: list[str] | None = None  # for estimators: the variables they adjust for (control for)
 
     @property
     def code(self) -> str:
         """The step's source code, so the report shows exactly what ran."""
-        return self.source or inspect.getsource(self.func)
+        if self.source:
+            return self.source
+        try:
+            return inspect.getsource(self.func)
+        except (OSError, TypeError):  # typed into a Python prompt: there is no file to read the code from
+            return "# The code of this step isn't available: it was defined interactively, not in a file."
 
     @property
     def passed(self) -> bool:
@@ -46,8 +59,12 @@ class Workflow:
         self.title = title
         self.steps: dict[str, Step] = {}
 
-    def step(self, kind: str, why: str, needs: list[str] | None = None):
-        """Register a function as a workflow step. Every step must say why it exists."""
+    def step(self, kind: str, why: str, needs: list[str] | None = None, adjusts_for: list[str] | None = None):
+        """Register a function as a workflow step. Every step must say why it exists.
+
+        Estimators can say which variables they adjust for (adjusts_for=["age"], or [] for none), so
+        add_adjustment_check() can check that choice against the causal diagram.
+        """
         if kind not in KINDS:
             raise ValueError(f"kind must be one of {KINDS}, not '{kind}'")
         if not why.strip():
@@ -58,7 +75,8 @@ class Workflow:
             for need in needs:
                 if need not in self.steps:
                     raise ValueError(f"'{func.__name__}' needs '{need}', which isn't defined above it.")
-            self.steps[func.__name__] = Step(func.__name__, kind, why, func, needs)
+            declared = list(adjusts_for) if adjusts_for is not None else None
+            self.steps[func.__name__] = Step(func.__name__, kind, why, func, needs, adjusts_for=declared)
             return func
 
         return register
@@ -92,6 +110,39 @@ class Workflow:
         recovery.__name__ = name
         self.step(kind="test", why=why, needs=[model, estimand, estimator])(recovery)
         self.steps[name].source = inspect.getsource(check_recovery)
+        return self.steps[name]
+
+    def add_adjustment_check(
+        self,
+        name: str = "adjustment_check",
+        model: str = "generative_model",
+        estimand: str = "estimand",
+        estimator: str = "estimator",
+        why: str = ADJUSTMENT_WHY,
+    ) -> Step:
+        """Add a ready-made test step: are the estimator's adjustment variables right, according to the diagram?"""
+        for step_name, kind in ((model, "generative_model"), (estimand, "estimand"), (estimator, "estimator")):
+            if step_name not in self.steps:
+                raise ValueError(f"Define the '{step_name}' step before adding the adjustment check.")
+            if self.steps[step_name].kind != kind:
+                raise ValueError(f"'{step_name}' is a {self.steps[step_name].kind} step, not a {kind} step.")
+        adjusts_for = self.steps[estimator].adjusts_for
+        if adjusts_for is None:
+            raise ValueError(
+                f"Tell whyflow what '{estimator}' adjusts for: @wf.step(kind=\"estimator\", ..., "
+                "adjusts_for=[\"height\"]). Use adjusts_for=[] if it adjusts for nothing."
+            )
+
+        def adjustment(dag, target, fit):
+            return check_adjustment(dag, target["cause"], target["outcome"], adjusts_for)
+
+        adjustment.__name__ = name
+        self.step(kind="test", why=why, needs=[model, estimand, estimator])(adjustment)
+        self.steps[name].source = (
+            f"# The estimator says it adjusts for: {adjusts_for}\n"
+            "# whyflow checks that against the causal diagram from the generative model:\n"
+            "check_adjustment(dag, target[\"cause\"], target[\"outcome\"], adjusts_for)\n"
+        )
         return self.steps[name]
 
     def _untested_estimators(self, step: Step) -> list[str]:

@@ -49,3 +49,18 @@ def test_intercepts_set_typical_values_but_not_effects():
     assert data["age"].mean() == pytest.approx(6, abs=0.1)
     assert dag.total_effect("age", "weight") == pytest.approx(1.3)
     assert np.polyfit(data["age"], data["weight"], 1)[0] == pytest.approx(1.3, abs=0.05)
+
+
+def test_unobserved_variables_shape_the_data_but_are_left_out():
+    dag = DAG().add("U", observed=False).add("X", causes={"U": 1.0})
+    assert list(dag.simulate(n=10).columns) == ["X"]
+    assert list(dag.simulate(n=10, include_unobserved=True).columns) == ["U", "X"]
+
+
+def test_family_relations():
+    dag = DAG().add("a").add("b", causes={"a": 1.0}).add("c", causes={"b": 1.0}).add("d", causes={"a": 1.0})
+    assert dag.parents("b") == {"a"}
+    assert dag.children("a") == {"b", "d"}
+    assert dag.ancestors("c") == {"a", "b"}
+    assert dag.descendants("a") == {"b", "c", "d"}
+    assert dag.paths("c", "d") == [["c", "b", "a", "d"]]
