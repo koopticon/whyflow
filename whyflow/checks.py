@@ -28,4 +28,6 @@ def check_recovery(dag: DAG, target: dict, fit: Callable, n: int = 5000, seed: i
         "true_value": float(true_value),
         "passed": low <= true_value <= high,
         "simulated_rows": n,
+        # anything else the estimator reports (e.g. which kind of interval) is kept too
+        **{key: value for key, value in found.items() if key not in ("estimate", "low", "high")},
     }
