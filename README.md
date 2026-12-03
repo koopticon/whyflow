@@ -9,6 +9,9 @@ think the data came about, say what you want to know, check that your estimator 
 simulated data where you know the truth, and only then run it on real data. Every step records **why**
 it's there, and the whole analysis becomes one clickable report.
 
+**[See it live: four example reports →](https://koopticon.github.io/whyflow/)** Two of them are built to fail,
+because catching the mistake is the point.
+
 ![A whyflow report: the workflow diagram, then each step with its reason, code and result](docs/report.png)
 
 ## Why
@@ -94,12 +97,17 @@ the cost, an estimate of 0.5 instead of 1.3. That's the mistake the workflow is 
 - [`examples/howell_children_pymc.py`](examples/howell_children_pymc.py): the same analysis with a Bayesian
   model in PyMC.
 - [`example.py`](example.py): the simulated version from the quickstart.
+- [`examples/mediator_mistake.py`](examples/mediator_mistake.py): the quickstart's question with the most
+  common mistake, "controlling for" the mediator. Both tests fail; the estimate is 0.5 instead of 1.3.
 - [`examples/haunted_dag.py`](examples/haunted_dag.py): a workflow that *should* fail, McElreath's "haunted
   DAG". An unmeasured neighborhood effect confounds parents' and children's education, and no adjustment can
   fix it. The adjustment check says so up front; the recovery test confirms it (1.8 instead of 1.0).
 
 The Howell data is downloaded from the [rethinking](https://github.com/rmcelreath/rethinking) repository when
 an example runs; it isn't included here.
+
+`python demo/build.py` runs the examples and builds the demo website into `_site/`. GitHub Actions does the
+same on every push to main and publishes it.
 
 ## Current limits
 
