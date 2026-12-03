@@ -33,9 +33,10 @@ def estimator():
     return fit
 
 
-# The ready-made test: simulate from the generative model and check the estimator gets 1.3 back.
+# The ready-made test: simulate from the generative model 100 times and check the estimator finds 1.3.
 wf.add_recovery_test()
 
 results = wf.run()
-print(results["recovery_test"])
+test = results["recovery_test"]
+print(f"passed: {test['passed']}, coverage: {test['coverage']:.0%}, bias: {test['bias']:+.3f}")
 wf.report("report.html")

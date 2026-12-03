@@ -110,3 +110,33 @@ def test_recovery_test_checks_the_kinds_of_its_steps():
 
     with pytest.raises(ValueError, match="not a generative_model step"):
         wf.add_recovery_test()
+
+
+def test_repeated_recovery_of_the_right_estimator_has_honest_coverage():
+    result = check_recovery(a4_dag(), TARGET, regression("weight ~ age"), n=500, repeats=100)
+    assert result["passed"]
+    assert result["expected_coverage"] == 0.95
+    assert 0.85 <= result["coverage"] <= 1.0
+    assert abs(result["bias"]) < 0.02
+    assert len(result["estimates"]) == 100
+
+
+def test_repeated_recovery_catches_the_mediator_mistake_every_time():
+    result = check_recovery(a4_dag(), TARGET, regression("weight ~ age + height"), n=500, repeats=50)
+    assert not result["passed"]
+    assert result["coverage"] == 0
+    assert result["bias"] == pytest.approx(-0.8, abs=0.05)  # it finds 0.5 instead of 1.3
+
+
+def test_repeats_must_be_at_least_one():
+    with pytest.raises(ValueError, match="repeats"):
+        check_recovery(a4_dag(), TARGET, regression("weight ~ age"), repeats=0)
+
+
+def test_report_charts_a_repeated_recovery_test():
+    wf = workflow(with_test=True)
+    wf.run()
+    page = render(wf)
+    assert "class='verdict'" in page
+    assert page.count("<svg") >= 2
+    assert "caught the" in page

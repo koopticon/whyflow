@@ -5,6 +5,7 @@ import html
 import numpy as np
 import pandas as pd
 
+from whyflow.charts import estimate_histogram, interval_strip
 from whyflow.dag import DAG
 
 KIND_LABELS = {
@@ -46,6 +47,10 @@ PAGE = """<!DOCTYPE html>
   th, td { text-align: left; padding: 0.25rem 1rem 0.25rem 0; }
   th { color: #6b7280; font-weight: 500; }
   .muted { color: #9ca3af; }
+  .verdict { background: #f0fdf4; border-radius: 8px; padding: 0.6rem 0.8rem; }
+  .verdict.fail { background: #fef2f2; }
+  .chart { margin: 1rem 0; }
+  .chart h4 { margin: 0 0 0.3rem; font-weight: 500; color: #4b5563; }
   .warn { background: #fef3c7; color: #92400e; border-radius: 8px; padding: 0.6rem 0.8rem; }
   .pass { background: #dcfce7; color: #166534; border-radius: 999px; padding: 0.1rem 0.6rem; margin-left: 0.4rem; }
   .fail { background: #fee2e2; color: #991b1b; border-radius: 999px; padding: 0.1rem 0.6rem; margin-left: 0.4rem; }
@@ -126,14 +131,37 @@ def _result(step) -> str:
         return f"<p>{len(result)} rows. Columns: {columns}</p>{preview}"
     if callable(result):
         return "<p class='muted'>A function, used by later steps.</p>"
+    if isinstance(result, dict) and "estimates" in result:
+        return _repeated_recovery(result)
     if isinstance(result, dict):
-        rows = "".join(
-            f"<tr><th>{html.escape(str(key))}</th><td>{_value(value)}</td></tr>" for key, value in result.items()
-        )
-        return f"<table>{rows}</table>"
+        return _table(result)
     if result is None:
         return "<p class='muted'>No result.</p>"
     return f"<pre>{html.escape(repr(result))[:2000]}</pre>"
+
+
+def _table(result: dict) -> str:
+    rows = "".join(f"<tr><th>{html.escape(str(key))}</th><td>{_value(value)}</td></tr>" for key, value in result.items())
+    return f"<table>{rows}</table>"
+
+
+def _repeated_recovery(result: dict) -> str:
+    """A many-simulation recovery test: the verdict in words, the numbers, and two charts."""
+    caught = round(result["coverage"] * result["repeats"])
+    verdict = (
+        f"<p class='verdict{'' if result['passed'] else ' fail'}'>In <strong>{result['repeats']}</strong> simulations, the estimator's range caught the "
+        f"true value <strong>{caught}</strong> times ({result['coverage']:.0%}). It promises "
+        f"{result['expected_coverage']:.0%}; anything above {result['lowest_acceptable_coverage']:.0%} is within "
+        f"the luck of {result['repeats']} tries. On average it was off by <strong>{result['bias']:+.3g}</strong>.</p>"
+    )
+    numbers = _table({key: value for key, value in result.items() if key not in ("estimates", "lows", "highs")})
+    histogram = estimate_histogram(result["estimates"], result["true_value"])
+    strip = interval_strip(result["estimates"], result["lows"], result["highs"], result["true_value"])
+    return (
+        f"{verdict}<div class='chart'><h4>Where the estimates landed</h4>{histogram}</div>"
+        f"<div class='chart'><h4>Each simulation's range: green caught the true value, red missed it</h4>{strip}</div>"
+        f"<details><summary>All numbers</summary>{numbers}</details>"
+    )
 
 
 def _card(step) -> str:
@@ -159,4 +187,4 @@ def render(workflow) -> str:
         PAGE.replace("__TITLE__", html.escape(workflow.title))
         .replace("__DIAGRAM__", html.escape(_workflow_mermaid(workflow)))
         .replace("__CARDS__", "".join(_card(step) for step in workflow.steps.values()))
-    )
+    )

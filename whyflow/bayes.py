@@ -28,4 +28,5 @@ def summarize_samples(samples, prob: float = DEFAULT_PROB) -> dict:
         "low": float(low),
         "high": float(high),
         "interval": f"{prob:.0%} posterior interval",
+        "prob": prob,
     }
